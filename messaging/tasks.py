@@ -167,6 +167,7 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
                     error_text=exc.message,
                 )
 
+        try:
             admin_ids = list(
                 Membership.objects.filter(
                     role__in=[Membership.Role.OWNER, Membership.Role.ADMIN],
@@ -177,7 +178,7 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
                 notify(
                     tenant=tenant_id,
                     users=admin_ids,
-                    type=NotificationType.WORKFLOW_OR_INTEGRATION_ALERT,
+                    type=NotificationType.WORKFLOW_INTEGRATION_ALERT,
                     payload={
                         "title": f"Message Delivery Failed ({message.channel.upper()})",
                         "body": exc.message,
@@ -186,6 +187,8 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
                     },
                     link="/settings/integrations",
                 )
+        except Exception:
+            pass
         return {"status": "failed", "message_id": message_id, "error": exc.message}
 
     now = timezone.now()

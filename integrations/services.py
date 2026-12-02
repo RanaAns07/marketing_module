@@ -167,7 +167,7 @@ def test_channel_connection(*, connection: ChannelConnection) -> dict[str, Any]:
             notify(
                 tenant=tenant_id,
                 users=admin_user_ids,
-                type=NotificationType.WORKFLOW_OR_INTEGRATION_ALERT,
+                type=NotificationType.WORKFLOW_INTEGRATION_ALERT,
                 payload={
                     "title": f"Integration Alert: {connection.get_channel_display()} Disconnected",
                     "body": message,

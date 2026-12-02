@@ -51,7 +51,7 @@ def _notify_tenant_owners_and_admins(
     notify(
         tenant=tenant_id,
         users=admin_ids,
-        type=NotificationType.WORKFLOW_OR_INTEGRATION_ALERT,
+        type=NotificationType.WORKFLOW_INTEGRATION_ALERT,
         payload=payload,
         link="/settings/integrations/meta",
     )
