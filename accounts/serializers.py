@@ -43,23 +43,48 @@ class TenantSummarySerializer(serializers.ModelSerializer):
         if not isinstance(settings_dict, dict):
             settings_dict = {}
 
-        branding = settings_dict.get("brand_colors") or settings_dict.get("branding") or {}
-        if not isinstance(branding, dict):
-            branding = {}
+        raw_branding = settings_dict.get("branding")
+        raw_colors = settings_dict.get("brand_colors")
+        source_brand = raw_colors if isinstance(raw_colors, dict) else (
+            raw_branding if isinstance(raw_branding, dict) else {}
+        )
+        color_keys = (
+            "primary",
+            "primary_color",
+            "secondary",
+            "secondary_color",
+            "accent",
+            "accent_color",
+            "background",
+            "background_color",
+            "text",
+            "text_color",
+        )
+        merged_brand: dict = {}
+        if isinstance(source_brand.get("branding"), dict):
+            merged_brand.update(source_brand["branding"])
+        if isinstance(source_brand.get("colors"), dict):
+            merged_brand.update(source_brand["colors"])
+        merged_brand.update(source_brand)
+        branding = {
+            k: v.strip()
+            for k, v in merged_brand.items()
+            if k in color_keys and isinstance(v, str) and v.strip()
+        }
 
         data["brand_colors"] = branding
         data["logo_url"] = (
             settings_dict.get("logo_url")
             or settings_dict.get("logo")
-            or branding.get("logo_url")
-            or branding.get("logo")
+            or source_brand.get("logo_url")
+            or source_brand.get("logo")
             or ""
         )
         data["icon_url"] = (
             settings_dict.get("icon_url")
             or settings_dict.get("icon")
-            or branding.get("icon_url")
-            or branding.get("icon")
+            or source_brand.get("icon_url")
+            or source_brand.get("icon")
             or ""
         )
         data["primary_color"] = (
@@ -68,7 +93,6 @@ class TenantSummarySerializer(serializers.ModelSerializer):
             or settings_dict.get("primary_color")
             or ""
         )
-        raw_branding = settings_dict.get("branding")
         branding_tenant_id = raw_branding.get("tenant_id") if isinstance(raw_branding, dict) else ""
         data["gym_id"] = (
             settings_dict.get("gym_id")

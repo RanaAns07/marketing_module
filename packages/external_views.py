@@ -97,6 +97,7 @@ class ExternalPackageBulkSyncView(BaseExternalPackageAPIView):
                 "total": result["total"],
                 "created": result["created"],
                 "updated": result["updated"],
+                "deleted": result["deleted"],
                 "packages": PackageSerializer(
                     result["packages"],
                     many=True,

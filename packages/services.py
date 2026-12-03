@@ -108,6 +108,37 @@ def upsert_package_from_external(
     return package, created
 
 
+_BRAND_COLOR_KEYS = (
+    "primary",
+    "primary_color",
+    "secondary",
+    "secondary_color",
+    "accent",
+    "accent_color",
+    "background",
+    "background_color",
+    "text",
+    "text_color",
+)
+
+
+def _extract_clean_brand_colors(raw: dict[str, Any]) -> dict[str, str]:
+    merged: dict[str, Any] = {}
+    nested_branding = raw.get("branding")
+    if isinstance(nested_branding, dict):
+        merged.update(nested_branding)
+    nested_colors = raw.get("colors")
+    if isinstance(nested_colors, dict):
+        merged.update(nested_colors)
+    merged.update(raw)
+    clean: dict[str, str] = {}
+    for key in _BRAND_COLOR_KEYS:
+        val = merged.get(key)
+        if isinstance(val, str) and val.strip():
+            clean[key] = val.strip()
+    return clean
+
+
 @transaction.atomic
 def bulk_sync_packages(
     items: list[dict[str, Any]],
@@ -126,22 +157,66 @@ def bulk_sync_packages(
             t_settings = dict(tenant.settings or {})
             if isinstance(settings, dict):
                 t_settings.update(settings)
-            if isinstance(brand_colors, dict):
-                t_settings["brand_colors"] = brand_colors
-            elif isinstance(branding, dict):
-                t_settings["branding"] = branding
-                if "brand_colors" not in t_settings and ("primary" in branding or "primary_color" in branding):
-                    t_settings["brand_colors"] = branding
-            if logo_url:
-                t_settings["logo_url"] = str(logo_url).strip()
-            if icon_url:
-                t_settings["icon_url"] = str(icon_url).strip()
+            raw_brand = brand_colors if isinstance(brand_colors, dict) else (
+                branding if isinstance(branding, dict) else None
+            )
+            if isinstance(raw_brand, dict):
+                clean_colors = _extract_clean_brand_colors(raw_brand)
+                if clean_colors:
+                    t_settings["brand_colors"] = clean_colors
+                    primary = clean_colors.get("primary_color") or clean_colors.get("primary")
+                    if primary:
+                        t_settings["primary_color"] = primary
+                else:
+                    t_settings.pop("brand_colors", None)
+                t_settings.pop("branding", None)
+
+                nested_b = raw_brand.get("branding") if isinstance(raw_brand.get("branding"), dict) else {}
+                synced_gym_id = (
+                    raw_brand.get("gym_id")
+                    or raw_brand.get("tenant_id")
+                    or nested_b.get("gym_id")
+                    or nested_b.get("tenant_id")
+                )
+                if synced_gym_id:
+                    t_settings["gym_id"] = str(synced_gym_id).strip()
+                synced_name = raw_brand.get("tenant_name") or raw_brand.get("gym_name")
+                if synced_name:
+                    t_settings["gym_name"] = str(synced_name).strip()
+                synced_subdomain = raw_brand.get("subdomain")
+                if synced_subdomain:
+                    t_settings["subdomain"] = str(synced_subdomain).strip()
+                synced_logo = (
+                    logo_url
+                    or raw_brand.get("logo_url")
+                    or raw_brand.get("logo")
+                    or nested_b.get("logo_url")
+                    or nested_b.get("logo")
+                )
+                if synced_logo is not None:
+                    t_settings["logo_url"] = str(synced_logo).strip()
+                synced_icon = (
+                    icon_url
+                    or raw_brand.get("icon_url")
+                    or raw_brand.get("icon")
+                    or nested_b.get("icon_url")
+                    or nested_b.get("icon")
+                )
+                if synced_icon is not None:
+                    t_settings["icon_url"] = str(synced_icon).strip()
+            else:
+                if logo_url:
+                    t_settings["logo_url"] = str(logo_url).strip()
+                if icon_url:
+                    t_settings["icon_url"] = str(icon_url).strip()
+
             tenant.settings = t_settings
             tenant.save(update_fields=["settings", "updated_at"])
 
     created_count = 0
     updated_count = 0
     synced_packages: list[Package] = []
+    synced_external_ids: set[str] = set()
     for item in items:
         pkg, created = upsert_package_from_external(**item)
         if created:
@@ -149,9 +224,17 @@ def bulk_sync_packages(
         else:
             updated_count += 1
         synced_packages.append(pkg)
+        synced_external_ids.add(pkg.external_id)
+
+    stale_qs = Package.objects.filter(synced_at__isnull=False)
+    if synced_external_ids:
+        stale_qs = stale_qs.exclude(external_id__in=synced_external_ids)
+    deleted_count, _ = stale_qs.delete()
+
     return {
         "total": len(items),
         "created": created_count,
         "updated": updated_count,
+        "deleted": deleted_count,
         "packages": synced_packages,
     }

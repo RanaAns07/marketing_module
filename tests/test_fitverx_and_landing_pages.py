@@ -397,3 +397,61 @@ class FitverxAndLandingPagesAuditTests(TestCase):
             rendered_unassigned,
             f"Hello Bob, from {self.tenant_a.name}, assigned to ''.",
         )
+
+    def test_bulk_sync_replaces_previous_gym_packages_and_deduplicates_branding(self):
+        from packages.services import bulk_sync_packages
+
+        set_current_tenant(self.tenant_a)
+        manual_pkg = Package.objects.create(
+            external_id="manual-crm-pkg",
+            name="Manual CRM Offer",
+            price=50.00,
+            synced_at=None,
+        )
+
+        res_a = bulk_sync_packages(
+            [
+                {"external_id": "gym-a-pkg-1", "name": "Gym A Basic", "price": 25.00},
+                {"external_id": "gym-a-pkg-2", "name": "Gym A Pro", "price": 75.00},
+            ],
+            brand_colors={
+                "tenant_id": "d8e34bb4-22ff-41c3-93ad-4fd4f9d25dc8",
+                "tenant_name": "Core & Cain",
+                "primary_color": "#CD7F32",
+                "colors": {"primary_color": "#CD7F32", "accent_color": "#F59E0B"},
+                "branding": {"logo_url": "/media/corecain.png"},
+            },
+        )
+        self.assertEqual(res_a["created"], 2)
+        self.assertEqual(res_a["deleted"], 0)
+
+        res_b = bulk_sync_packages(
+            [
+                {"external_id": "gym-b-pkg-1", "name": "Gym B Unlimited", "price": 99.00},
+            ],
+            branding={
+                "tenant_id": "5771abc2-61a1-404a-8d29-d6ee4331cb6e",
+                "tenant_name": "FitVerx",
+                "subdomain": "Go2Padel",
+                "logo_url": "/media/fitverx.png",
+                "primary_color": "#a8e000",
+                "colors": {"primary_color": "#a8e000", "secondary_color": "#00b8e8"},
+                "branding": {"primary_color": "#a8e000", "logo_url": "/media/fitverx.png"},
+            },
+        )
+        self.assertEqual(res_b["created"], 1)
+        self.assertEqual(res_b["deleted"], 2)
+
+        remaining_ext_ids = set(Package.objects.values_list("external_id", flat=True))
+        self.assertEqual(remaining_ext_ids, {"gym-b-pkg-1", manual_pkg.external_id})
+
+        self.tenant_a.refresh_from_db()
+        self.assertNotIn("branding", self.tenant_a.settings)
+        self.assertEqual(self.tenant_a.settings["gym_id"], "5771abc2-61a1-404a-8d29-d6ee4331cb6e")
+        self.assertEqual(self.tenant_a.settings["primary_color"], "#a8e000")
+        self.assertEqual(
+            self.tenant_a.settings["brand_colors"],
+            {"primary_color": "#a8e000", "secondary_color": "#00b8e8"},
+        )
+        self.assertEqual(self.tenant_a.settings["logo_url"], "/media/fitverx.png")
+        clear_current_tenant()

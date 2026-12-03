@@ -60,4 +60,5 @@ class PackageSyncResponseSerializer(serializers.Serializer):
     total = serializers.IntegerField()
     created = serializers.IntegerField()
     updated = serializers.IntegerField()
+    deleted = serializers.IntegerField(default=0)
     packages = PackageSerializer(many=True)
