@@ -29,7 +29,16 @@ def resolve_public_tenant(tenant_identifier: str | None) -> Tenant | None:
         tenant = Tenant.objects.filter(
             Q(settings__gym_id=clean)
             | Q(settings__external_gym_id=clean)
-            | Q(settings__fitverx_gym_id=clean),
+            | Q(settings__fitverx_gym_id=clean)
+            | Q(settings__tenant_id=clean),
+            is_active=True,
+            deactivated_at__isnull=True,
+        ).first()
+        if tenant is not None:
+            return tenant
+        tenant = Tenant.objects.filter(
+            Q(settings__branding__tenant_id=clean)
+            | Q(settings__brand_colors__tenant_id=clean),
             is_active=True,
             deactivated_at__isnull=True,
         ).first()

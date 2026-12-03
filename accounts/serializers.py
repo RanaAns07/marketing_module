@@ -8,6 +8,7 @@ class TenantSummarySerializer(serializers.ModelSerializer):
     logo_url = serializers.CharField(required=False, allow_blank=True)
     icon_url = serializers.CharField(required=False, allow_blank=True)
     primary_color = serializers.CharField(required=False, allow_blank=True)
+    gym_id = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = Tenant
@@ -30,6 +31,7 @@ class TenantSummarySerializer(serializers.ModelSerializer):
             "logo_url",
             "icon_url",
             "primary_color",
+            "gym_id",
             "created_at",
             "updated_at",
         ]
@@ -66,6 +68,15 @@ class TenantSummarySerializer(serializers.ModelSerializer):
             or settings_dict.get("primary_color")
             or ""
         )
+        raw_branding = settings_dict.get("branding")
+        branding_tenant_id = raw_branding.get("tenant_id") if isinstance(raw_branding, dict) else ""
+        data["gym_id"] = (
+            settings_dict.get("gym_id")
+            or settings_dict.get("external_gym_id")
+            or settings_dict.get("fitverx_gym_id")
+            or branding_tenant_id
+            or ""
+        )
         return data
 
     def to_internal_value(self, data: dict) -> dict:
@@ -87,6 +98,10 @@ class TenantSummarySerializer(serializers.ModelSerializer):
         primary_color = data.get("primary_color")
         if primary_color is not None:
             settings_dict["primary_color"] = str(primary_color).strip()
+
+        gym_id = data.get("gym_id")
+        if gym_id is not None:
+            settings_dict["gym_id"] = str(gym_id).strip()
 
         if settings_dict:
             validated["settings"] = settings_dict

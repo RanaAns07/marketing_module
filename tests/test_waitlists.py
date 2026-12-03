@@ -305,3 +305,38 @@ class WaitlistManagementAndAutomationTests(TestCase):
         res2 = check_approaching_waitlist_launches_beat_task()
         self.assertEqual(res2["waitlists_notified"], 0)
         self.assertFalse(mock_publish.called)
+
+    def test_public_waitlists_resolve_by_branding_tenant_id_and_top_level_gym_id(self):
+        external_gym_id = "5771abc2-61a1-404a-8d29-d6ee4331cb6e"
+        self.tenant_a.settings = {
+            "branding": {
+                "tenant_id": external_gym_id,
+                "tenant_name": "FitVerx",
+            }
+        }
+        self.tenant_a.save(update_fields=["settings", "updated_at"])
+        self._create_waitlist(
+            name="Pilates",
+            slug="pilates",
+            modality_id="pilates",
+        )
+
+        resp = self.public_client.get(f"/api/v1/public/waitlists/?tenant={external_gym_id}")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp.data), 1)
+        self.assertEqual(resp.data[0]["slug"], "pilates")
+
+        new_gym_id = "11111111-2222-3333-4444-555555555555"
+        patch_resp = self.client_a.patch(
+            "/api/v1/tenant/settings/",
+            data={"gym_id": new_gym_id},
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_resp.data["gym_id"], new_gym_id)
+        self.assertEqual(patch_resp.data["settings"]["gym_id"], new_gym_id)
+
+        resp2 = self.public_client.get(f"/api/v1/public/waitlists/?tenant={new_gym_id}")
+        self.assertEqual(resp2.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp2.data), 1)
+        self.assertEqual(resp2.data[0]["slug"], "pilates")
