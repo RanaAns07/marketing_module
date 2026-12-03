@@ -367,3 +367,26 @@ class DynamicEnquiryFormsTests(TestCase):
         self.assertEqual(list_b.status_code, status.HTTP_200_OK)
         results = list_b.data["results"] if isinstance(list_b.data, dict) else list_b.data
         self.assertEqual(len(results), 0)
+
+    def test_enquiry_submission_does_not_trigger_automation(self):
+        from unittest.mock import patch
+
+        self._create_full_form(publish=True)
+        with patch("contacts.services.publish") as mock_contacts_publish, patch(
+            "enquiries.services.publish"
+        ) as mock_enquiries_publish:
+            resp = self.public_client.post(
+                f"/api/v1/public/enquiries/forms/{self.tenant_a.slug}/general-enquiry/submit/",
+                data={
+                    "responses": {
+                        "full_name": "No Auto User",
+                        "email": "noauto@example.com",
+                        "age": 30,
+                        "goal": "Strength",
+                    }
+                },
+                format="json",
+            )
+            self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+            mock_contacts_publish.assert_not_called()
+            mock_enquiries_publish.assert_not_called()

@@ -935,6 +935,7 @@ def process_public_enquiry_submission(
                 assigned_to=form.assignee,
                 raw_answers={r["field_key"]: r["display_value"] for r in validated_rows if r["display_value"]},
                 is_form_submission=True,
+                emit_events=False,
             )
 
         live_field_ids = set(
@@ -979,34 +980,6 @@ def process_public_enquiry_submission(
         EnquiryForm.unscoped_objects.filter(pk=form.pk).update(
             submission_count=F("submission_count") + 1
         )
-
-        if contact is not None:
-            publish(
-                EventName.FORM_SUBMITTED,
-                tenant_id=form.tenant_id,
-                contact_id=contact.id,
-                payload={
-                    "enquiry_form_id": str(form.id),
-                    "form_id": str(form.id),
-                    "form_slug": form.slug,
-                    "source_form": form.name,
-                    "source_channel": source or "enquiry_form",
-                    "submission_id": str(submission.id),
-                },
-            )
-            if form.target_workflow_id:
-                try:
-                    from automation.models import Workflow
-                    from automation.services import enroll_contact_in_workflow
-                    wf = Workflow.objects.filter(pk=form.target_workflow_id, status=Workflow.Status.ACTIVE).first()
-                    if wf is not None:
-                        enroll_contact_in_workflow(
-                            workflow=wf,
-                            contact=contact,
-                            trigger_event="enquiry_form_submitted",
-                        )
-                except Exception:
-                    pass
 
         return {
             "status": "success",

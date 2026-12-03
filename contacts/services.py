@@ -407,6 +407,7 @@ class ContactService:
         raw_answers: Any = None,
         is_form_submission: bool = False,
         actor: User | None = None,
+        emit_events: bool = True,
     ) -> tuple[Contact, bool]:
         tenant_id = require_tenant_id()
         norm_email = normalize_email(email)
@@ -500,32 +501,39 @@ class ContactService:
                 )
 
             if tags:
-                ContactService.add_tags(contact=contact, tags=tags, actor=actor, create_missing=True)
+                ContactService.add_tags(
+                    contact=contact,
+                    tags=tags,
+                    actor=actor,
+                    create_missing=True,
+                    emit_events=emit_events,
+                )
 
-            event_payload = {
-                "title": f"New Lead: {contact.full_name or contact.email or contact.phone}",
-                "source_channel": contact.source_channel,
-                "source_page": contact.source_page,
-                "source_form": contact.source_form,
-                "campaign": contact.campaign,
-                "ad_set": contact.ad_set,
-                "ad": contact.ad,
-                "assigned_membership_id": str(assigned_to.id) if assigned_to else None,
-                "assigned_user_id": str(assigned_to.user_id) if assigned_to else None,
-            }
-            publish(
-                EventName.LEAD_CREATED,
-                tenant_id=tenant_id,
-                contact_id=contact.id,
-                payload=event_payload,
-            )
-            if is_form:
+            if emit_events:
+                event_payload = {
+                    "title": f"New Lead: {contact.full_name or contact.email or contact.phone}",
+                    "source_channel": contact.source_channel,
+                    "source_page": contact.source_page,
+                    "source_form": contact.source_form,
+                    "campaign": contact.campaign,
+                    "ad_set": contact.ad_set,
+                    "ad": contact.ad,
+                    "assigned_membership_id": str(assigned_to.id) if assigned_to else None,
+                    "assigned_user_id": str(assigned_to.user_id) if assigned_to else None,
+                }
                 publish(
-                    EventName.FORM_SUBMITTED,
+                    EventName.LEAD_CREATED,
                     tenant_id=tenant_id,
                     contact_id=contact.id,
                     payload=event_payload,
                 )
+                if is_form:
+                    publish(
+                        EventName.FORM_SUBMITTED,
+                        tenant_id=tenant_id,
+                        contact_id=contact.id,
+                        payload=event_payload,
+                    )
             return contact, True
 
         fn, ln, full = _compose_full_name(
@@ -599,18 +607,19 @@ class ContactService:
                 description=f"Submitted Lead Form {source_form or source_channel}".strip(),
                 metadata=repeat_meta,
             )
-            publish(
-                EventName.FORM_SUBMITTED,
-                tenant_id=tenant_id,
-                contact_id=existing.id,
-                payload={
-                    "source_channel": source_channel or existing.source_channel,
-                    "source_page": source_page or existing.source_page,
-                    "source_form": source_form or existing.source_form,
-                    "campaign": campaign or existing.campaign,
-                    "deduplicated": True,
-                },
-            )
+            if emit_events:
+                publish(
+                    EventName.FORM_SUBMITTED,
+                    tenant_id=tenant_id,
+                    contact_id=existing.id,
+                    payload={
+                        "source_channel": source_channel or existing.source_channel,
+                        "source_page": source_page or existing.source_page,
+                        "source_form": source_form or existing.source_form,
+                        "campaign": campaign or existing.campaign,
+                        "deduplicated": True,
+                    },
+                )
         else:
             log_contact_activity(
                 contact=existing,
@@ -621,7 +630,13 @@ class ContactService:
             )
 
         if tags:
-            ContactService.add_tags(contact=existing, tags=tags, actor=actor, create_missing=True)
+            ContactService.add_tags(
+                contact=existing,
+                tags=tags,
+                actor=actor,
+                create_missing=True,
+                emit_events=emit_events,
+            )
 
         if existing.assigned_to is not None and is_form:
             notify(
@@ -741,6 +756,7 @@ class ContactService:
         tags: Iterable[Any],
         actor: User | None = None,
         create_missing: bool = False,
+        emit_events: bool = True,
     ) -> list[Tag]:
         tenant_id = require_tenant_id()
         resolved_tags = _resolve_tags(tags, create_missing=create_missing)
@@ -779,12 +795,13 @@ class ContactService:
                 description=f"Tag '{tag.name}' added.",
                 metadata={"action": "added", "tag_id": str(tag.id), "tag_name": tag.name},
             )
-            publish(
-                EventName.TAG_ADDED,
-                tenant_id=tenant_id,
-                contact_id=contact.id,
-                payload={"tag_id": str(tag.id), "tag_name": tag.name},
-            )
+            if emit_events:
+                publish(
+                    EventName.TAG_ADDED,
+                    tenant_id=tenant_id,
+                    contact_id=contact.id,
+                    payload={"tag_id": str(tag.id), "tag_name": tag.name},
+                )
         return newly_added
 
     @staticmethod
