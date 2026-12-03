@@ -306,6 +306,7 @@ def register_for_waitlist(
             },
             tags=default_tags,
             is_form_submission=False,
+            emit_events=False,
         )
 
         now = timezone.now()
@@ -344,21 +345,6 @@ def register_for_waitlist(
                 "waitlist_slug": waitlist.slug,
                 "modality_id": waitlist.modality_id,
                 "registration_id": str(registration.id),
-            },
-        )
-
-        publish(
-            EventName.WAITLIST_REGISTRATION_CREATED,
-            tenant_id=waitlist.tenant_id,
-            contact_id=contact.id,
-            payload={
-                "waitlist_id": str(waitlist.id),
-                "waitlist_slug": waitlist.slug,
-                "waitlist_name": waitlist.name,
-                "modality_id": waitlist.modality_id,
-                "registration_id": str(registration.id),
-                "email": norm_email,
-                "marketing_consent": bool(marketing_consent),
             },
         )
 
@@ -535,6 +521,7 @@ def send_waitlist_notification_to_registration(
             phone=registration.phone or None,
             source_channel="waitlist",
             source_page=waitlist.slug,
+            emit_events=False,
         )
         registration.contact = contact
         registration.save(update_fields=["contact", "updated_at"])

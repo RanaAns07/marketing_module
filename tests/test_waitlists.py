@@ -340,3 +340,21 @@ class WaitlistManagementAndAutomationTests(TestCase):
         self.assertEqual(resp2.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp2.data), 1)
         self.assertEqual(resp2.data[0]["slug"], "pilates")
+
+    def test_waitlist_registration_does_not_trigger_automation(self):
+        self._create_waitlist(
+            name="Yoga Waitlist",
+            slug="yoga-waitlist",
+            modality_id="yoga",
+        )
+        with patch("contacts.services.publish") as mock_contacts_publish, patch(
+            "waitlists.services.publish"
+        ) as mock_waitlists_publish:
+            resp = self.public_client.post(
+                f"/api/v1/public/waitlists/{self.tenant_a.slug}/yoga-waitlist/register/",
+                data={"email": "yogi@example.com", "name": "Yogi"},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+            mock_contacts_publish.assert_not_called()
+            mock_waitlists_publish.assert_not_called()
