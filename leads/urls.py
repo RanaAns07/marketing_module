@@ -3,6 +3,8 @@ from rest_framework.routers import DefaultRouter
 from leads.views import (
     MetaConnectionStatusView,
     MetaDisconnectView,
+    MetaLeadCSVImportView,
+    MetaLeadCSVPreviewView,
     MetaLeadEventViewSet,
     MetaLeadFormViewSet,
     MetaOAuthCallbackView,
@@ -22,5 +24,7 @@ urlpatterns = [
     path("connection/", MetaConnectionStatusView.as_view(), name="leads-meta-connection-status"),
     path("reconnect/", MetaReconnectView.as_view(), name="leads-meta-reconnect"),
     path("disconnect/", MetaDisconnectView.as_view(), name="leads-meta-disconnect"),
+    path("import-csv/preview/", MetaLeadCSVPreviewView.as_view(), name="leads-meta-csv-preview"),
+    path("import-csv/", MetaLeadCSVImportView.as_view(), name="leads-meta-csv-import"),
     path("", include(router.urls)),
 ]

@@ -1,12 +1,15 @@
+from typing import Any
 from django.http import Http404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from accounts.models import Membership
-from accounts.permissions import IsEmailVerified, IsOwnerOrAdmin
+from accounts.permissions import IsEmailVerified, IsOwnerOrAdmin, IsTenantMember
 from core.context import get_current_tenant_id
 from core.exceptions import ApplicationError
 from core.views import TenantScopedViewSet
@@ -21,6 +24,10 @@ from leads.selectors import (
 )
 from leads.serializers import (
     MetaConnectionSerializer,
+    MetaCSVImportRequestSerializer,
+    MetaCSVImportResponseSerializer,
+    MetaCSVPreviewRequestSerializer,
+    MetaCSVPreviewResponseSerializer,
     MetaFormQuestionsResponseSerializer,
     MetaFormSelectSerializer,
     MetaFormUpdateSerializer,
@@ -487,3 +494,81 @@ class MetaLeadEventViewSet(TenantScopedViewSet):
             MetaLeadEventSerializer(updated).data,
             status=status.HTTP_200_OK,
         )
+
+
+def _parse_json_mapping(raw: Any) -> dict[str, str] | None:
+    if not raw:
+        return None
+    if isinstance(raw, dict):
+        return {str(k): str(v) for k, v in raw.items()}
+    import json
+    try:
+        parsed = json.loads(str(raw))
+    except json.JSONDecodeError as exc:
+        raise ApplicationError(
+            detail="column_mapping must be a valid JSON object.",
+            code="invalid_column_mapping",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ApplicationError(
+            detail="column_mapping must be a JSON object.",
+            code="invalid_column_mapping",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    return {str(k): str(v) for k, v in parsed.items()}
+
+
+class MetaLeadCSVPreviewView(APIView):
+    permission_classes = [IsAuthenticated, IsTenantMember, IsEmailVerified]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        operation_id="leads_meta_csv_preview",
+        summary="Preview headers, sample rows, and auto-detected column mappings for a Meta Leads CSV",
+        request=MetaCSVPreviewRequestSerializer,
+        responses={200: MetaCSVPreviewResponseSerializer},
+    )
+    def post(self, request):
+        from leads.csv_import import preview_meta_leads_csv
+
+        serializer = MetaCSVPreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        uploaded_file = serializer.validated_data["file"]
+        override = _parse_json_mapping(serializer.validated_data.get("column_mapping"))
+        result = preview_meta_leads_csv(
+            raw_bytes=uploaded_file.read(),
+            override_mapping=override,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class MetaLeadCSVImportView(APIView):
+    permission_classes = [IsAuthenticated, IsTenantMember, IsEmailVerified]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        operation_id="leads_meta_csv_import",
+        summary="Import leads from any Meta Lead Ads CSV file with automatic column mapping",
+        request=MetaCSVImportRequestSerializer,
+        responses={200: MetaCSVImportResponseSerializer},
+    )
+    def post(self, request):
+        from leads.csv_import import import_meta_leads_csv
+
+        serializer = MetaCSVImportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        v = serializer.validated_data
+        uploaded_file = v["file"]
+        override = _parse_json_mapping(v.get("column_mapping"))
+        result = import_meta_leads_csv(
+            raw_bytes=uploaded_file.read(),
+            actor=request.user,
+            column_mapping=override,
+            tags=v.get("tags"),
+            source_channel=v.get("source_channel") or "",
+            source_form=v.get("source_form") or "",
+            default_country_code=v.get("default_country_code") or "",
+            trigger_workflows=v.get("trigger_workflows", True),
+        )
+        return Response(result, status=status.HTTP_200_OK)

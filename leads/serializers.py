@@ -184,3 +184,43 @@ class MetaLeadEventSerializer(TenantScopedSerializer):
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class MetaCSVPreviewRequestSerializer(serializers.Serializer):
+    file = serializers.FileField()
+    column_mapping = serializers.CharField(required=False, allow_blank=True)
+
+
+class MetaCSVPreviewResponseSerializer(serializers.Serializer):
+    total_rows = serializers.IntegerField()
+    detected_headers = serializers.ListField(child=serializers.CharField())
+    suggested_mapping = serializers.DictField(child=serializers.CharField())
+    available_targets = serializers.ListField(child=serializers.CharField())
+    sample_rows = serializers.ListField(child=serializers.DictField())
+
+
+class MetaCSVImportRequestSerializer(serializers.Serializer):
+    file = serializers.FileField()
+    column_mapping = serializers.CharField(required=False, allow_blank=True)
+    tags = serializers.CharField(required=False, allow_blank=True)
+    source_channel = serializers.CharField(required=False, allow_blank=True, default="")
+    source_form = serializers.CharField(required=False, allow_blank=True, default="")
+    default_country_code = serializers.CharField(required=False, allow_blank=True, default="")
+    trigger_workflows = serializers.BooleanField(required=False, default=True)
+
+
+class MetaCSVImportErrorSerializer(serializers.Serializer):
+    row = serializers.IntegerField()
+    reason = serializers.CharField()
+
+
+class MetaCSVImportResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    total_rows = serializers.IntegerField()
+    created = serializers.IntegerField()
+    updated = serializers.IntegerField()
+    skipped = serializers.IntegerField()
+    failed = serializers.IntegerField()
+    detected_headers = serializers.ListField(child=serializers.CharField())
+    applied_mapping = serializers.DictField(child=serializers.CharField())
+    errors = MetaCSVImportErrorSerializer(many=True)
