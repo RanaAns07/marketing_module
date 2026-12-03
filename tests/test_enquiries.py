@@ -186,6 +186,12 @@ class DynamicEnquiryFormsTests(TestCase):
         self.assertNotIn("target_workflow", pub_resp.data)
         self.assertNotIn("published_by", pub_resp.data)
 
+        pub_by_uuid = self.public_client.get(
+            f"/api/v1/public/enquiries/forms/{self.tenant_a.id}/general-enquiry/"
+        )
+        self.assertEqual(pub_by_uuid.status_code, status.HTTP_200_OK)
+        self.assertEqual(pub_by_uuid.data["slug"], "general-enquiry")
+
         add_field = self.client_a.post(
             f"/api/v1/enquiries/forms/{form_id}/fields/",
             data={

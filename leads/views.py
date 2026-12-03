@@ -570,5 +570,6 @@ class MetaLeadCSVImportView(APIView):
             source_form=v.get("source_form") or "",
             default_country_code=v.get("default_country_code") or "",
             trigger_workflows=v.get("trigger_workflows", True),
+            workflow_id=v.get("workflow_id"),
         )
         return Response(result, status=status.HTTP_200_OK)

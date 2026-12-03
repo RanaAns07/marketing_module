@@ -327,16 +327,29 @@ def import_meta_leads_csv(
     source_form: str = "",
     default_country_code: str = "",
     trigger_workflows: bool = True,
+    workflow_id: Any = None,
 ) -> dict[str, Any]:
     require_tenant_id()
     headers, rows = parse_csv_upload(raw_bytes)
     applied_mapping = infer_column_mapping(headers, override_mapping=column_mapping)
     tag_objs = _resolve_or_create_tags(_parse_tags_input(tags))
 
+    explicit_workflow = None
+    if workflow_id:
+        from automation.models import Workflow
+        explicit_workflow = Workflow.objects.filter(pk=workflow_id, status=Workflow.Status.ACTIVE).first()
+        if explicit_workflow is None:
+            raise ApplicationError(
+                detail="Specified active workflow was not found.",
+                code="workflow_not_found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
     created_count = 0
     updated_count = 0
     skipped_count = 0
     failed_count = 0
+    enrolled_count = 0
     errors: list[dict[str, Any]] = []
 
     for idx, row in enumerate(rows, start=2):
@@ -390,7 +403,7 @@ def import_meta_leads_csv(
 
         try:
             with transaction.atomic():
-                _, created = ContactService.upsert_from_source(
+                contact_obj, created = ContactService.upsert_from_source(
                     first_name=str(extracted.get("first_name") or ""),
                     last_name=str(extracted.get("last_name") or ""),
                     full_name=str(extracted.get("full_name") or ""),
@@ -413,6 +426,14 @@ def import_meta_leads_csv(
                     is_form_submission=bool(trigger_workflows),
                     actor=actor,
                 )
+                if explicit_workflow is not None:
+                    from automation.services import EnrollmentService
+                    _, enr_created = EnrollmentService.enroll(
+                        workflow=explicit_workflow,
+                        contact=contact_obj,
+                    )
+                    if enr_created:
+                        enrolled_count += 1
             if created:
                 created_count += 1
             else:
@@ -433,6 +454,7 @@ def import_meta_leads_csv(
         "updated": updated_count,
         "skipped": skipped_count,
         "failed": failed_count,
+        "enrolled": enrolled_count,
         "detected_headers": headers,
         "applied_mapping": applied_mapping,
         "errors": errors[:100],

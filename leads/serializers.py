@@ -207,6 +207,7 @@ class MetaCSVImportRequestSerializer(serializers.Serializer):
     source_form = serializers.CharField(required=False, allow_blank=True, default="")
     default_country_code = serializers.CharField(required=False, allow_blank=True, default="")
     trigger_workflows = serializers.BooleanField(required=False, default=True)
+    workflow_id = serializers.UUIDField(required=False, allow_null=True)
 
 
 class MetaCSVImportErrorSerializer(serializers.Serializer):
@@ -221,6 +222,7 @@ class MetaCSVImportResponseSerializer(serializers.Serializer):
     updated = serializers.IntegerField()
     skipped = serializers.IntegerField()
     failed = serializers.IntegerField()
+    enrolled = serializers.IntegerField()
     detected_headers = serializers.ListField(child=serializers.CharField())
     applied_mapping = serializers.DictField(child=serializers.CharField())
     errors = MetaCSVImportErrorSerializer(many=True)
