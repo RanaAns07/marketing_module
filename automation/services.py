@@ -46,6 +46,11 @@ EVENT_TO_TRIGGER_TYPE: dict[str, str] = {
     EventName.LEAD_STATUS_CHANGED: Workflow.TriggerType.LEAD_STATUS_CHANGED,
     EventName.LEAD_INACTIVE: Workflow.TriggerType.LEAD_INACTIVE,
     EventName.EXTERNAL_EVENT: Workflow.TriggerType.EXTERNAL_EVENT,
+    EventName.WAITLIST_REGISTRATION_CREATED: Workflow.TriggerType.WAITLIST_REGISTRATION_CREATED,
+    EventName.WAITLIST_REGISTRATION_UPDATED: Workflow.TriggerType.WAITLIST_REGISTRATION_UPDATED,
+    EventName.WAITLIST_LAUNCH_APPROACHING: Workflow.TriggerType.WAITLIST_LAUNCH_APPROACHING,
+    EventName.WAITLIST_LAUNCH_ANNOUNCED: Workflow.TriggerType.WAITLIST_LAUNCH_ANNOUNCED,
+    EventName.WAITLIST_REGISTRATION_UNSUBSCRIBED: Workflow.TriggerType.WAITLIST_REGISTRATION_UNSUBSCRIBED,
 }
 
 PURCHASE_EXTERNAL_TYPES = frozenset(
@@ -1111,6 +1116,24 @@ def matches_trigger_config(
         if not _matches_status_ref(from_ref, old_id, old_name):
             return False
         if not _matches_status_ref(to_ref, new_id, new_name):
+            return False
+        return True
+
+    if trig in (
+        Workflow.TriggerType.WAITLIST_REGISTRATION_CREATED,
+        Workflow.TriggerType.WAITLIST_REGISTRATION_UPDATED,
+        Workflow.TriggerType.WAITLIST_LAUNCH_APPROACHING,
+        Workflow.TriggerType.WAITLIST_LAUNCH_ANNOUNCED,
+        Workflow.TriggerType.WAITLIST_REGISTRATION_UNSUBSCRIBED,
+    ):
+        req_wl_id = str(cfg.get("waitlist_id") or "").strip()
+        req_wl_slug = str(cfg.get("waitlist_slug") or "").strip()
+        req_mod = str(cfg.get("modality_id") or "").strip()
+        if req_wl_id and req_wl_id.lower() != str(payload.get("waitlist_id") or "").strip().lower():
+            return False
+        if req_wl_slug and req_wl_slug.lower() != str(payload.get("waitlist_slug") or "").strip().lower():
+            return False
+        if req_mod and req_mod.lower() != str(payload.get("modality_id") or "").strip().lower():
             return False
         return True
 

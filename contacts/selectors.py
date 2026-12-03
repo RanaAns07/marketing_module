@@ -245,6 +245,35 @@ def filter_contacts_queryset(
     if ordering in allowed_orderings:
         qs = qs.order_by(ordering, "-id")
 
+    waitlist_id_val = params.get("waitlist_id")
+    if waitlist_id_val:
+        wl_uuid = _parse_UUID_or_none(waitlist_id_val)
+        if wl_uuid is not None:
+            wl_status = str(params.get("waitlist_status") or "subscribed").strip().lower()
+            wl_q = Q(waitlist_registrations__waitlist_id=wl_uuid)
+            if wl_status and wl_status != "all":
+                wl_q &= Q(waitlist_registrations__status=wl_status)
+            qs = qs.filter(wl_q)
+            needs_distinct = True
+
+    waitlist_slug_val = params.get("waitlist_slug")
+    if waitlist_slug_val:
+        wl_status = str(params.get("waitlist_status") or "subscribed").strip().lower()
+        wl_q = Q(waitlist_registrations__waitlist__slug=str(waitlist_slug_val).strip())
+        if wl_status and wl_status != "all":
+            wl_q &= Q(waitlist_registrations__status=wl_status)
+        qs = qs.filter(wl_q)
+        needs_distinct = True
+
+    modality_id_val = params.get("modality_id")
+    if modality_id_val:
+        wl_status = str(params.get("waitlist_status") or "subscribed").strip().lower()
+        wl_q = Q(waitlist_registrations__modality_id=str(modality_id_val).strip())
+        if wl_status and wl_status != "all":
+            wl_q &= Q(waitlist_registrations__status=wl_status)
+        qs = qs.filter(wl_q)
+        needs_distinct = True
+
     if needs_distinct:
         qs = qs.distinct()
 

@@ -22,6 +22,11 @@ class EventName:
     EXTERNAL_EVENT = "external_event"
     ASSIGNMENT_CHANGED = "assignment_changed"
     OUTBOUND_WEBHOOK_REQUESTED = "outbound_webhook_requested"
+    WAITLIST_REGISTRATION_CREATED = "waitlist.registration.created"
+    WAITLIST_REGISTRATION_UPDATED = "waitlist.registration.updated"
+    WAITLIST_LAUNCH_APPROACHING = "waitlist.launch.approaching"
+    WAITLIST_LAUNCH_ANNOUNCED = "waitlist.launch.announced"
+    WAITLIST_REGISTRATION_UNSUBSCRIBED = "waitlist.registration.unsubscribed"
 
     ALL = frozenset(
         {
@@ -42,6 +47,11 @@ class EventName:
             EXTERNAL_EVENT,
             ASSIGNMENT_CHANGED,
             OUTBOUND_WEBHOOK_REQUESTED,
+            WAITLIST_REGISTRATION_CREATED,
+            WAITLIST_REGISTRATION_UPDATED,
+            WAITLIST_LAUNCH_APPROACHING,
+            WAITLIST_LAUNCH_ANNOUNCED,
+            WAITLIST_REGISTRATION_UNSUBSCRIBED,
         }
     )
 

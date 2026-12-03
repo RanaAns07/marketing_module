@@ -69,6 +69,8 @@ LOCAL_APPS = [
     "leads.apps.LeadsConfig",
     "packages.apps.PackagesConfig",
     "landing_pages.apps.LandingPagesConfig",
+    "enquiries.apps.EnquiriesConfig",
+    "waitlists.apps.WaitlistsConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -229,6 +231,15 @@ SPECTACULAR_SETTINGS = {
         "LandingPageSectionTypeEnum": "landing_pages.models.LandingPageSection.SectionType",
         "LandingPageFormSuccessActionEnum": "landing_pages.models.LandingPageForm.SuccessAction",
         "PackageBillingIntervalEnum": "packages.models.Package.BillingInterval",
+        "EnquiryFormFieldTypeEnum": "enquiries.models.EnquiryFormField.FieldType",
+        "EnquiryFormContactMappingEnum": "enquiries.models.EnquiryFormField.ContactMapping",
+        "EnquirySubmissionStatusEnum": "enquiries.models.EnquirySubmission.Status",
+        "WaitlistStatusEnum": "waitlists.models.Waitlist.Status",
+        "WaitlistModalityAvailabilityEnum": "waitlists.models.Waitlist.ModalityAvailability",
+        "WaitlistRegistrationStatusEnum": "waitlists.models.WaitlistRegistration.Status",
+        "WaitlistNotificationTypeEnum": "waitlists.models.WaitlistNotificationSchedule.NotificationType",
+        "WaitlistScheduleStatusEnum": "waitlists.models.WaitlistNotificationSchedule.Status",
+        "WaitlistHistoryStatusEnum": "waitlists.models.WaitlistNotificationHistory.Status",
     },
 }
 
@@ -274,6 +285,7 @@ CELERY_TASK_ROUTES = {
     "inbox.tasks.*": {"queue": "default"},
     "accounts.tasks.*": {"queue": "default"},
     "usage.tasks.*": {"queue": "default"},
+    "waitlists.tasks.*": {"queue": "messaging"},
 }
 
 DEFAULT_USAGE_CURRENCY = env("DEFAULT_USAGE_CURRENCY", default="USD")
@@ -306,6 +318,14 @@ CELERY_BEAT_SCHEDULE = {
     "retry-due-webhook-deliveries": {
         "task": "webhooks.tasks.retry_due_webhook_deliveries_beat_task",
         "schedule": timedelta(minutes=1),
+    },
+    "process-due-waitlist-notifications": {
+        "task": "waitlists.tasks.process_due_waitlist_notifications_beat_task",
+        "schedule": timedelta(minutes=1),
+    },
+    "check-approaching-waitlist-launches": {
+        "task": "waitlists.tasks.check_approaching_waitlist_launches_beat_task",
+        "schedule": timedelta(hours=1),
     },
 }
 

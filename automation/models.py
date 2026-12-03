@@ -23,6 +23,11 @@ class Workflow(TenantOwnedModel):
         LEAD_STATUS_CHANGED = "lead_status_changed", "Lead Status Changed"
         LEAD_INACTIVE = "lead_inactive", "Lead Becomes Inactive"
         EXTERNAL_EVENT = "external_event", "External Event"
+        WAITLIST_REGISTRATION_CREATED = "waitlist.registration.created", "Waitlist Registration Created"
+        WAITLIST_REGISTRATION_UPDATED = "waitlist.registration.updated", "Waitlist Registration Updated"
+        WAITLIST_LAUNCH_APPROACHING = "waitlist.launch.approaching", "Waitlist Launch Approaching"
+        WAITLIST_LAUNCH_ANNOUNCED = "waitlist.launch.announced", "Waitlist Launch Announced"
+        WAITLIST_REGISTRATION_UNSUBSCRIBED = "waitlist.registration.unsubscribed", "Waitlist Registration Unsubscribed"
 
     class ReEntry(models.TextChoices):
         ONCE = "once", "Once"

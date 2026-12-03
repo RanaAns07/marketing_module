@@ -27,4 +27,8 @@ urlpatterns = [
     path("api/v1/packages/", include("packages.urls")),
     path("api/v1/landing-pages/", include("landing_pages.urls")),
     path("api/v1/public/", include("landing_pages.public_urls")),
+    path("api/v1/enquiries/", include("enquiries.urls")),
+    path("api/v1/public/enquiries/", include("enquiries.public_urls")),
+    path("api/v1/waitlists/", include("waitlists.urls")),
+    path("api/v1/public/waitlists/", include("waitlists.public_urls")),
 ]

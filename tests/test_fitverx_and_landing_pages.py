@@ -356,6 +356,7 @@ class FitverxAndLandingPagesAuditTests(TestCase):
     def test_template_placeholders_tenant_name_and_assigned_to(self):
         from messaging.services import render_template_placeholders
 
+        set_current_tenant(self.tenant_a)
         staff_user = User.objects.create_user(
             email=f"staff_{uuid.uuid4().hex[:6]}@test.com",
             first_name="John",
@@ -365,7 +366,7 @@ class FitverxAndLandingPagesAuditTests(TestCase):
         staff_membership = Membership.objects.create(
             tenant=self.tenant_a,
             user=staff_user,
-            role=Membership.Role.STAFF,
+            role=Membership.Role.MARKETER,
         )
 
         contact = Contact.objects.create(

@@ -738,6 +738,37 @@ def _handle_customer_updated(
     }
 
 
+def _handle_modality_availability_updated(
+    *,
+    contact: Contact,
+    event: ExternalEvent,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    from waitlists.services import sync_modality_availability
+
+    modality_id = str(data.get("modality_id") or data.get("modality") or "").strip()
+    availability_status = str(
+        data.get("availability_status")
+        or data.get("modality_availability")
+        or data.get("status")
+        or ""
+    ).strip().lower()
+    modality_name = str(data.get("modality_name") or data.get("name") or "").strip()
+    raw_launch = data.get("launch_date")
+    launch_dt = _parse_datetime_or_now(raw_launch) if raw_launch else None
+
+    result = sync_modality_availability(
+        modality_id=modality_id,
+        availability_status=availability_status,
+        modality_name=modality_name,
+        launch_date=launch_dt,
+    )
+    return {
+        "handler": "modality.availability_updated",
+        **result,
+    }
+
+
 EXTERNAL_EVENT_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "package.purchased": _handle_package_purchased,
     "subscription.created": _handle_subscription_created,
@@ -753,6 +784,7 @@ EXTERNAL_EVENT_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "appointment.rescheduled": _handle_appointment_rescheduled,
     "appointment.completed": _handle_appointment_completed,
     "customer.updated": _handle_customer_updated,
+    "modality.availability_updated": _handle_modality_availability_updated,
 }
 
 SUPPORTED_EXTERNAL_EVENT_TYPES = frozenset(EXTERNAL_EVENT_HANDLERS.keys())
