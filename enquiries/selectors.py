@@ -23,7 +23,31 @@ def resolve_public_tenant(tenant_identifier: str | None) -> Tenant | None:
         return None
     parsed = _parse_uuid(clean)
     if parsed is not None:
-        return Tenant.objects.filter(pk=parsed, is_active=True, deactivated_at__isnull=True).first()
+        tenant = Tenant.objects.filter(pk=parsed, is_active=True, deactivated_at__isnull=True).first()
+        if tenant is not None:
+            return tenant
+        tenant = Tenant.objects.filter(
+            Q(settings__gym_id=clean)
+            | Q(settings__external_gym_id=clean)
+            | Q(settings__fitverx_gym_id=clean),
+            is_active=True,
+            deactivated_at__isnull=True,
+        ).first()
+        if tenant is not None:
+            return tenant
+        from packages.models import Package
+        pkg_tenant_id = (
+            Package.unscoped_objects.filter(external_url__icontains=clean)
+            .values_list("tenant_id", flat=True)
+            .first()
+        )
+        if pkg_tenant_id is not None:
+            return Tenant.objects.filter(
+                pk=pkg_tenant_id,
+                is_active=True,
+                deactivated_at__isnull=True,
+            ).first()
+        return None
     return Tenant.objects.filter(slug__iexact=clean, is_active=True, deactivated_at__isnull=True).first()
 
 
