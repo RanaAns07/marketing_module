@@ -1,0 +1,316 @@
+import base64
+from datetime import timedelta
+import uuid
+from unittest.mock import MagicMock, patch
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient
+from accounts.models import Membership, User
+from automation.models import Workflow, WorkflowEnrollment
+from automation.services import _handle_exit_events_for_contact
+from contacts.models import Appointment, Contact, LeadStatus
+from contacts.services import (
+    ContactService,
+    complete_appointment,
+    seed_default_lead_statuses,
+)
+from core.context import clear_current_tenant, set_current_tenant
+from core.events import EventName
+from core.models import Tenant
+from integrations.providers.sendgrid import SendGridEmailProvider
+from messaging.models import Channel, MessageTemplate
+
+
+@override_settings(
+    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+)
+class FitVorxBriefCRMFeaturesTests(TestCase):
+    def setUp(self):
+        clear_current_tenant()
+        self.tenant = Tenant.objects.create(
+            name="Core & Cain",
+            slug=f"core-cain-{uuid.uuid4().hex[:6]}",
+            settings={
+                "gym_id": "d8e34bb4-22ff-41c3-93ad-4fd4f9d25dc8",
+                "primary_color": "#CD7F32",
+            },
+        )
+        self.owner = User.objects.create_user(
+            email=f"mike_{uuid.uuid4().hex[:6]}@corecain.com",
+            password="Password123!",
+            first_name="Mike",
+            last_name="Owner",
+        )
+        set_current_tenant(self.tenant)
+        self.membership = Membership.objects.create(
+            tenant=self.tenant,
+            user=self.owner,
+            role=Membership.Role.OWNER,
+        )
+        seed_default_lead_statuses(self.tenant)
+        clear_current_tenant()
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.owner)
+        self.client.credentials(HTTP_X_TENANT=str(self.tenant.id))
+        self.public_client = APIClient()
+
+    def tearDown(self):
+        clear_current_tenant()
+
+    def test_nine_stage_pipeline_board_and_seed_defaults(self):
+        resp = self.client.post("/api/v1/lead-statuses/seed-defaults/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        names = [s["name"] for s in resp.data]
+        self.assertEqual(
+            names,
+            [
+                "New lead",
+                "Call 1",
+                "Call 2",
+                "Call 3",
+                "Appointment booked",
+                "Appointment show",
+                "Joined",
+                "Follow-up needed",
+                "Blow-out",
+            ],
+        )
+
+        board = self.client.get("/api/v1/contacts/pipeline-board/")
+        self.assertEqual(board.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(board.data["stages"]), 9)
+
+    def test_stage_change_auto_stops_previous_stage_and_blowout_stops_all(self):
+        set_current_tenant(self.tenant)
+        new_lead_stage = LeadStatus.objects.get(name="New lead")
+        call_1_stage = LeadStatus.objects.get(name="Call 1")
+        followup_stage = LeadStatus.objects.get(name="Follow-up needed")
+        blowout_stage = LeadStatus.objects.get(name="Blow-out")
+        joined_stage = LeadStatus.objects.get(name="Joined")
+
+        contact = Contact.objects.create(
+            first_name="Sarah",
+            email="sarah@example.com",
+            lead_status=new_lead_stage,
+        )
+        wf_new = Workflow.objects.create(
+            name="New Lead Nurture",
+            status=Workflow.Status.ACTIVE,
+            trigger_type=Workflow.TriggerType.NEW_LEAD_CREATED,
+        )
+        wf_call1 = Workflow.objects.create(
+            name="Call 1 Sequence",
+            status=Workflow.Status.ACTIVE,
+            trigger_type=Workflow.TriggerType.LEAD_STATUS_CHANGED,
+            trigger_config={"to_status_name": "Call 1"},
+        )
+        wf_onboarding = Workflow.objects.create(
+            name="Member Onboarding",
+            status=Workflow.Status.ACTIVE,
+            trigger_type=Workflow.TriggerType.EXTERNAL_EVENT,
+            trigger_config={"event_type": "package.purchased"},
+        )
+
+        enr_new = WorkflowEnrollment.objects.create(
+            workflow=wf_new,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+        enr_call1 = WorkflowEnrollment.objects.create(
+            workflow=wf_call1,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+
+        _handle_exit_events_for_contact(
+            contact=contact,
+            event_name=EventName.LEAD_STATUS_CHANGED,
+            payload={
+                "old_status_id": str(call_1_stage.id),
+                "old_status_name": call_1_stage.name,
+                "new_status_id": str(followup_stage.id),
+                "new_status_name": followup_stage.name,
+            },
+        )
+        enr_new.refresh_from_db()
+        enr_call1.refresh_from_db()
+        self.assertEqual(enr_new.status, WorkflowEnrollment.Status.STOPPED)
+        self.assertEqual(enr_call1.status, WorkflowEnrollment.Status.STOPPED)
+
+        enr_onb = WorkflowEnrollment.objects.create(
+            workflow=wf_onboarding,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+        enr_sales = WorkflowEnrollment.objects.create(
+            workflow=wf_call1,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+        _handle_exit_events_for_contact(
+            contact=contact,
+            event_name=EventName.LEAD_STATUS_CHANGED,
+            payload={
+                "old_status_id": str(followup_stage.id),
+                "old_status_name": followup_stage.name,
+                "new_status_id": str(joined_stage.id),
+                "new_status_name": joined_stage.name,
+            },
+        )
+        enr_sales.refresh_from_db()
+        enr_onb.refresh_from_db()
+        self.assertEqual(enr_sales.status, WorkflowEnrollment.Status.STOPPED)
+        self.assertEqual(enr_onb.status, WorkflowEnrollment.Status.ACTIVE)
+
+        _handle_exit_events_for_contact(
+            contact=contact,
+            event_name=EventName.LEAD_STATUS_CHANGED,
+            payload={
+                "old_status_id": str(joined_stage.id),
+                "old_status_name": joined_stage.name,
+                "new_status_id": str(blowout_stage.id),
+                "new_status_name": blowout_stage.name,
+            },
+        )
+        enr_onb.refresh_from_db()
+        self.assertEqual(enr_onb.status, WorkflowEnrollment.Status.STOPPED)
+        clear_current_tenant()
+
+    def test_auto_source_tagging_and_lead_sources_dropdown(self):
+        sources_resp = self.client.get("/api/v1/contacts/lead-sources/")
+        self.assertEqual(sources_resp.status_code, status.HTTP_200_OK)
+        labels = [item["label"] for item in sources_resp.data]
+        for expected in ("Walk-in", "Word of mouth", "Facebook", "Instagram", "Website", "Google", "Referral", "Corporate"):
+            self.assertIn(expected, labels)
+
+        set_current_tenant(self.tenant)
+        c_web, _ = ContactService.upsert_from_source(
+            email="web@example.com",
+            full_name="Web Lead",
+            source_channel="website",
+        )
+        c_land, _ = ContactService.upsert_from_source(
+            email="land@example.com",
+            full_name="Landing Lead",
+            source_channel="landing_page",
+        )
+        c_fb, _ = ContactService.upsert_from_source(
+            email="fb@example.com",
+            full_name="FB Lead",
+            source_channel="facebook_lead_ad",
+        )
+        self.assertIn("website", list(c_web.tags.values_list("name", flat=True)))
+        self.assertIn("landing", list(c_land.tags.values_list("name", flat=True)))
+        self.assertIn("facebook", list(c_fb.tags.values_list("name", flat=True)))
+        clear_current_tenant()
+
+    def test_public_tour_booking_and_appointment_show_progression(self):
+        cfg_resp = self.public_client.get(
+            f"/api/v1/public/tours/{self.tenant.slug}/config/?date={(timezone.now() + timedelta(days=1)).date().isoformat()}"
+        )
+        self.assertEqual(cfg_resp.status_code, status.HTTP_200_OK)
+        self.assertGreater(len(cfg_resp.data["available_slots"]), 0)
+
+        slot = cfg_resp.data["available_slots"][0]
+        book_resp = self.public_client.post(
+            f"/api/v1/public/tours/d8e34bb4-22ff-41c3-93ad-4fd4f9d25dc8/book/",
+            data={
+                "full_name": "Emma Prospect",
+                "email": "emma@example.com",
+                "phone": "+447700900123",
+                "starts_at": slot,
+            },
+            format="json",
+        )
+        self.assertEqual(book_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(book_resp.data["stage"], "Appointment booked")
+
+        set_current_tenant(self.tenant)
+        appt = Appointment.objects.get(pk=book_resp.data["appointment_id"])
+        complete_appointment(appointment=appt)
+        contact = Contact.objects.get(pk=book_resp.data["contact_id"])
+        self.assertEqual(contact.lead_status.name, "Appointment show")
+        clear_current_tenant()
+
+    def test_public_referral_submission_and_sales_report(self):
+        ref_resp = self.public_client.post(
+            f"/api/v1/public/referrals/{self.tenant.slug}/submit/",
+            data={
+                "full_name": "Jane Friend",
+                "email": "jane.friend@example.com",
+                "referred_by": "Mike Smith",
+                "offer": "Free Intro Reformer Class",
+            },
+            format="json",
+        )
+        self.assertEqual(ref_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(ref_resp.data["referred_by"], "Mike Smith")
+
+        set_current_tenant(self.tenant)
+        contact = Contact.objects.get(pk=ref_resp.data["contact_id"])
+        self.assertEqual(contact.custom_fields["referred_by"], "Mike Smith")
+        self.assertIn("referral", list(contact.tags.values_list("name", flat=True)))
+        joined_stage = LeadStatus.objects.get(name="Joined")
+        ContactService.change_status(contact=contact, new_status=joined_stage)
+        contact.refresh_from_db()
+        self.assertIsNotNone(contact.converted_at)
+        clear_current_tenant()
+
+        sales_resp = self.client.get("/api/v1/reports/sales/")
+        self.assertEqual(sales_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(sales_resp.data["total_leads"], 1)
+        self.assertEqual(sales_resp.data["total_joined"], 1)
+        self.assertIn("enquiries_this_month", sales_resp.data)
+        self.assertIn("appointments_booked", sales_resp.data)
+        self.assertIn("tour_shows", sales_resp.data)
+        ref_bucket = next(
+            b for b in sales_resp.data["lead_source_breakdown"] if b["source"] == "referral"
+        )
+        self.assertEqual(ref_bucket["count"], 1)
+
+        dash_resp = self.client.get("/api/v1/reports/dashboard/")
+        self.assertEqual(dash_resp.status_code, status.HTTP_200_OK)
+        self.assertIn("sales_stats", dash_resp.data)
+        self.assertEqual(dash_resp.data["sales_stats"]["total_joined"], 1)
+
+    def test_email_template_pdf_attachments(self):
+        sample_pdf_b64 = base64.b64encode(b"%PDF-1.4 welcome brochure").decode("ascii")
+        tpl_resp = self.client.post(
+            "/api/v1/messaging/templates/",
+            data={
+                "channel": Channel.EMAIL,
+                "name": "Welcome Brochure Email",
+                "subject": "Welcome to Core & Cain!",
+                "body": "Hi {{first_name}}, please find your welcome brochure attached.",
+                "attachments": [
+                    {
+                        "filename": "welcome-brochure.pdf",
+                        "content_type": "application/pdf",
+                        "content_base64": sample_pdf_b64,
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(tpl_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(tpl_resp.data["attachments"]), 1)
+        self.assertEqual(tpl_resp.data["attachments"][0]["filename"], "welcome-brochure.pdf")
+
+        provider = SendGridEmailProvider(
+            credentials={"api_key": "SG.fake"},
+            sender_identity="hello@corecain.com",
+        )
+        mock_resp = MagicMock(status_code=202, headers={"X-Message-Id": "sg_msg_123"})
+        with patch("integrations.providers.sendgrid.requests.post", return_value=mock_resp) as mock_post:
+            provider.send(
+                to_email="member@example.com",
+                subject="Welcome",
+                html_body="<p>Hi</p>",
+                attachments=tpl_resp.data["attachments"],
+            )
+            sent_json = mock_post.call_args.kwargs["json"]
+            self.assertEqual(len(sent_json["attachments"]), 1)
+            self.assertEqual(sent_json["attachments"][0]["filename"], "welcome-brochure.pdf")
+            self.assertEqual(sent_json["attachments"][0]["content"], sample_pdf_b64)

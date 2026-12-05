@@ -13,6 +13,7 @@ from contacts.models import (
     Contact,
     CustomFieldDefinition,
     LeadStatus,
+    STANDARD_LEAD_SOURCES,
     Tag,
     Task,
 )
@@ -56,6 +57,7 @@ from contacts.services import (
     create_task,
     delete_lead_status,
     reschedule_appointment,
+    seed_default_lead_statuses,
     update_appointment,
     update_custom_field_definition,
     update_lead_status,
@@ -327,6 +329,53 @@ class ContactViewSet(TenantScopedViewSet):
         )
         return Response({"updated_count": updated_count}, status=status.HTTP_200_OK)
 
+    @action(detail=False, methods=["get"], url_path="lead-sources")
+    def lead_sources(self, request):
+        return Response(
+            [{"value": val, "label": label} for val, label in STANDARD_LEAD_SOURCES],
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["get"], url_path="pipeline-board")
+    def pipeline_board(self, request):
+        statuses = list(get_lead_statuses_queryset())
+        contacts = list(
+            filter_contacts_queryset(
+                membership=getattr(request, "membership", None),
+                params=request.query_params,
+            ).select_related("lead_status", "assigned_to", "assigned_to__user")
+        )
+        grouped: dict[str, list[Contact]] = {str(s.id): [] for s in statuses}
+        unassigned_stage: list[Contact] = []
+        for c in contacts:
+            key = str(c.lead_status_id) if c.lead_status_id else ""
+            if key in grouped:
+                grouped[key].append(c)
+            else:
+                unassigned_stage.append(c)
+        stages = [
+            {
+                "id": str(s.id),
+                "name": s.name,
+                "order": s.order,
+                "is_default": s.is_default,
+                "count": len(grouped[str(s.id)]),
+                "contacts": ContactSerializer(grouped[str(s.id)], many=True).data,
+            }
+            for s in statuses
+        ]
+        return Response(
+            {
+                "total_contacts": len(contacts),
+                "stages": stages,
+                "unassigned": {
+                    "count": len(unassigned_stage),
+                    "contacts": ContactSerializer(unassigned_stage, many=True).data,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class TagViewSet(TenantScopedViewSet):
     serializer_class = TagSerializer
@@ -425,6 +474,11 @@ class LeadStatusViewSet(TenantScopedViewSet):
             is_default=data.get("is_default", False),
         )
         return Response(LeadStatusSerializer(lead_status).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="seed-defaults")
+    def seed_defaults(self, request):
+        statuses = seed_default_lead_statuses(request.tenant)
+        return Response(LeadStatusSerializer(statuses, many=True).data, status=status.HTTP_200_OK)
 
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)

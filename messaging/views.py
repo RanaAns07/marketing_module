@@ -89,6 +89,7 @@ class MessageTemplateViewSet(TenantScopedViewSet):
             subject=data.get("subject", ""),
             body=data["body"],
             variables=data.get("variables"),
+            attachments=data.get("attachments"),
             active=data.get("active", True),
         )
         return Response(
@@ -108,6 +109,7 @@ class MessageTemplateViewSet(TenantScopedViewSet):
             subject=data.get("subject"),
             body=data.get("body"),
             variables=data.get("variables"),
+            attachments=data.get("attachments"),
             active=data.get("active"),
         )
         return Response(

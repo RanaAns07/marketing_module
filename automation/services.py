@@ -1309,6 +1309,10 @@ def _handle_exit_events_for_contact(
         event_name == EventName.CONVERSION
         or (event_name == EventName.EXTERNAL_EVENT and ext_type in PURCHASE_EXTERNAL_TYPES)
     )
+    is_stage_change = event_name == EventName.LEAD_STATUS_CHANGED
+    new_stage_name = str(payload.get("new_status_name") or "").strip().lower() if is_stage_change else ""
+    is_blowout_stage = is_stage_change and new_stage_name in ("blow-out", "blowout", "lost", "unresponsive")
+    is_joined_stage = is_stage_change and new_stage_name in ("joined", "customer")
 
     stopped: list[WorkflowEnrollment] = []
     now = timezone.now()
@@ -1331,6 +1335,38 @@ def _handle_exit_events_for_contact(
         elif is_purchase_or_conversion and wf.is_promotional:
             should_stop = True
             reason_label = f"promotional_exit:{ext_type or event_name}"
+        elif is_blowout_stage:
+            should_stop = True
+            reason_label = f"stage_stop:{new_stage_name}"
+        elif is_joined_stage:
+            wf_targets_joined = (
+                wf.trigger_type == Workflow.TriggerType.LEAD_STATUS_CHANGED
+                and matches_trigger_config(
+                    workflow=wf,
+                    event_name=event_name,
+                    payload=payload,
+                    contact=contact,
+                )
+            )
+            wf_is_purchase_onboarding = wf.trigger_type == Workflow.TriggerType.EXTERNAL_EVENT
+            if not wf_targets_joined and not wf_is_purchase_onboarding:
+                should_stop = True
+                reason_label = f"stage_joined:{new_stage_name}"
+        elif is_stage_change:
+            if wf.trigger_type == Workflow.TriggerType.LEAD_STATUS_CHANGED and not matches_trigger_config(
+                workflow=wf,
+                event_name=event_name,
+                payload=payload,
+                contact=contact,
+            ):
+                should_stop = True
+                reason_label = f"stage_switched:{new_stage_name}"
+            elif (
+                wf.trigger_type in (Workflow.TriggerType.NEW_LEAD_CREATED, Workflow.TriggerType.FORM_SUBMITTED)
+                and new_stage_name not in ("", "new", "new lead")
+            ):
+                should_stop = True
+                reason_label = f"stage_progressed:{new_stage_name}"
 
         if should_stop:
             enr.status = WorkflowEnrollment.Status.STOPPED

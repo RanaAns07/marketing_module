@@ -109,6 +109,12 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
             unsub_url = metadata.get("unsubscribe_url")
             if unsub_url:
                 headers["List-Unsubscribe"] = f"<{unsub_url}>"
+            template_attachments = (
+                message.template.attachments
+                if message.template and isinstance(message.template.attachments, list)
+                else []
+            )
+            attachments = metadata.get("attachments") or template_attachments or None
             send_result = provider.send(
                 to_email=contact.email or "",
                 subject=message.subject or "(No Subject)",
@@ -121,6 +127,7 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
                     "message_id": str(message.id),
                 },
                 headers=headers,
+                attachments=attachments,
             )
         elif message.channel == Channel.SMS and isinstance(provider, SMSProvider):
             public_base = str(getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")

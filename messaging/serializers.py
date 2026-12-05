@@ -17,6 +17,7 @@ class MessageTemplateSerializer(TenantScopedSerializer):
             "subject",
             "body",
             "variables",
+            "attachments",
             "whatsapp_content_sid",
             "whatsapp_category",
             "approval_status",

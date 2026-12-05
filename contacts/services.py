@@ -55,6 +55,52 @@ def normalize_phone_e164(phone: str | None) -> str | None:
     return cleaned
 
 
+_SOURCE_TAG_ALIASES: dict[str, str] = {
+    "website": "website",
+    "web": "website",
+    "website_form": "website",
+    "website form": "website",
+    "enquiry": "website",
+    "enquiry_form": "website",
+    "tour_booking": "website",
+    "landing": "landing",
+    "landing_page": "landing",
+    "landing page": "landing",
+    "landing_page_form": "landing",
+    "facebook": "facebook",
+    "fb": "facebook",
+    "meta": "facebook",
+    "meta_lead_ad": "facebook",
+    "facebook_lead_ad": "facebook",
+    "facebook_leads": "facebook",
+    "instagram": "instagram",
+    "ig": "instagram",
+    "google": "google",
+    "google_ads": "google",
+    "referral": "referral",
+    "referrals": "referral",
+    "walk-in": "walk-in",
+    "walk_in": "walk-in",
+    "walk in": "walk-in",
+    "walkin": "walk-in",
+    "word-of-mouth": "word-of-mouth",
+    "word_of_mouth": "word-of-mouth",
+    "word of mouth": "word-of-mouth",
+    "wom": "word-of-mouth",
+    "corporate": "corporate",
+}
+
+
+def resolve_source_tag_name(source_channel: str | None) -> str | None:
+    raw = str(source_channel or "").strip().lower()
+    if not raw or raw == "manual":
+        return None
+    if raw in _SOURCE_TAG_ALIASES:
+        return _SOURCE_TAG_ALIASES[raw]
+    normalized = re.sub(r"[^a-z0-9]+", "-", raw).strip("-")
+    return normalized[:100] if normalized else None
+
+
 def _compose_full_name(first_name: str, last_name: str, full_name: str) -> tuple[str, str, str]:
     fn = (first_name or "").strip()
     ln = (last_name or "").strip()
@@ -69,16 +115,28 @@ def _compose_full_name(first_name: str, last_name: str, full_name: str) -> tuple
 
 
 @transaction.atomic
+def get_or_create_lead_status(name: str, *, order: int | None = None) -> LeadStatus:
+    clean = str(name or "").strip()
+    existing = LeadStatus.objects.filter(name__iexact=clean).first()
+    if existing is not None:
+        return existing
+    if order is None:
+        default_order_map = {n.lower(): o for n, o, _ in DEFAULT_LEAD_STATUSES}
+        order = default_order_map.get(clean.lower(), LeadStatus.objects.count() + 1)
+    return LeadStatus.objects.create(name=clean, order=order, is_default=False)
+
+
+@transaction.atomic
 def seed_default_lead_statuses(tenant: Any = None) -> list[LeadStatus]:
     target_tenant = tenant or require_tenant()
     with tenant_context(target_tenant):
-        existing_names = set(
-            LeadStatus.objects.values_list("name", flat=True)
-        )
+        existing_lower = {
+            n.lower() for n in LeadStatus.objects.values_list("name", flat=True)
+        }
         to_create: list[LeadStatus] = []
         has_default = LeadStatus.objects.filter(is_default=True).exists()
         for name, order_val, is_def in DEFAULT_LEAD_STATUSES:
-            if name not in existing_names:
+            if name.lower() not in existing_lower:
                 to_create.append(
                     LeadStatus(
                         tenant=target_tenant if hasattr(target_tenant, "pk") else None,
@@ -300,7 +358,7 @@ class ContactService:
         now = timezone.now()
         converted_at = (
             now
-            if target_status is not None and target_status.name.strip().lower() == "customer"
+            if target_status is not None and target_status.name.strip().lower() in ("customer", "joined")
             else None
         )
 
@@ -362,8 +420,12 @@ class ContactService:
                 link=f"/contacts/{contact.id}",
             )
 
-        if tags:
-            ContactService.add_tags(contact=contact, tags=tags, actor=actor, create_missing=True)
+        combined_tags = list(tags or [])
+        auto_source_tag = resolve_source_tag_name(contact.source_channel)
+        if auto_source_tag:
+            combined_tags.append(auto_source_tag)
+        if combined_tags:
+            ContactService.add_tags(contact=contact, tags=combined_tags, actor=actor, create_missing=True)
 
         publish(
             EventName.LEAD_CREATED,
@@ -500,10 +562,14 @@ class ContactService:
                     link=f"/contacts/{contact.id}",
                 )
 
-            if tags:
+            combined_tags = list(tags or [])
+            auto_source_tag = resolve_source_tag_name(contact.source_channel)
+            if auto_source_tag:
+                combined_tags.append(auto_source_tag)
+            if combined_tags:
                 ContactService.add_tags(
                     contact=contact,
-                    tags=tags,
+                    tags=combined_tags,
                     actor=actor,
                     create_missing=True,
                     emit_events=emit_events,
@@ -902,7 +968,8 @@ class ContactService:
         contact.inactive_notified_at = None
 
         became_customer = (
-            new_status.name.strip().lower() == "customer" and contact.converted_at is None
+            new_status.name.strip().lower() in ("customer", "joined")
+            and contact.converted_at is None
         )
         if became_customer:
             contact.converted_at = now
@@ -1236,6 +1303,10 @@ def book_appointment(
             "external_ref": appointment.external_ref,
         },
     )
+    current_stage = (contact.lead_status.name.strip().lower() if contact.lead_status else "")
+    if current_stage not in ("joined", "customer", "appointment booked"):
+        appt_status = get_or_create_lead_status("Appointment booked", order=5)
+        ContactService.change_status(contact=contact, new_status=appt_status, actor=actor)
     return appointment
 
 
@@ -1340,6 +1411,11 @@ def complete_appointment(
             "status": appointment.status,
         },
     )
+    contact = appointment.contact
+    current_stage = (contact.lead_status.name.strip().lower() if contact.lead_status else "")
+    if current_stage not in ("joined", "customer", "appointment show"):
+        show_status = get_or_create_lead_status("Appointment show", order=6)
+        ContactService.change_status(contact=contact, new_status=show_status, actor=actor)
     return appointment
 
 

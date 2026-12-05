@@ -55,6 +55,39 @@ class SendGridEmailProvider(EmailProvider):
     def _api_key(self) -> str:
         return str(self.credentials.get("api_key") or "").strip()
 
+    def _prepare_attachments(self, attachments: list[dict[str, Any]]) -> list[dict[str, str]]:
+        import base64
+
+        prepared: list[dict[str, str]] = []
+        for item in attachments:
+            if not isinstance(item, dict):
+                continue
+            filename = str(item.get("filename") or item.get("name") or "").strip()
+            content_type = str(item.get("content_type") or item.get("type") or "application/pdf").strip()
+            b64_content = str(item.get("content_base64") or item.get("content") or "").strip()
+            file_url = str(item.get("url") or "").strip()
+
+            if not b64_content and file_url:
+                try:
+                    resp = requests.get(file_url, timeout=10)
+                    if resp.status_code == 200 and len(resp.content) <= 10 * 1024 * 1024:
+                        b64_content = base64.b64encode(resp.content).decode("ascii")
+                        if not filename:
+                            filename = file_url.rstrip("/").split("/")[-1] or "attachment.pdf"
+                except requests.RequestException:
+                    continue
+
+            if b64_content and filename:
+                prepared.append(
+                    {
+                        "content": b64_content,
+                        "filename": filename,
+                        "type": content_type,
+                        "disposition": "attachment",
+                    }
+                )
+        return prepared
+
     def send(
         self,
         *,
@@ -67,6 +100,7 @@ class SendGridEmailProvider(EmailProvider):
         reply_to: str = "",
         custom_args: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> ProviderSendResult:
         api_key = self._api_key()
         sender = (from_email or self.sender_identity or self.credentials.get("from_email") or "").strip()
@@ -99,6 +133,10 @@ class SendGridEmailProvider(EmailProvider):
             payload["reply_to"] = {"email": reply_to}
         if headers:
             payload["headers"] = dict(headers)
+        if attachments:
+            sg_attachments = self._prepare_attachments(attachments)
+            if sg_attachments:
+                payload["attachments"] = sg_attachments
 
         try:
             response = requests.post(

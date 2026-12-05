@@ -6,13 +6,26 @@ from django.utils import timezone as dj_timezone
 from core.models import TenantOwnedModel
 
 DEFAULT_LEAD_STATUSES = (
-    ("New", 1, True),
-    ("Contacted", 2, False),
-    ("Engaged", 3, False),
-    ("Qualified/Hot", 4, False),
-    ("Appointment Booked", 5, False),
-    ("Customer", 6, False),
-    ("Unresponsive", 7, False),
+    ("New lead", 1, True),
+    ("Call 1", 2, False),
+    ("Call 2", 3, False),
+    ("Call 3", 4, False),
+    ("Appointment booked", 5, False),
+    ("Appointment show", 6, False),
+    ("Joined", 7, False),
+    ("Follow-up needed", 8, False),
+    ("Blow-out", 9, False),
+)
+
+STANDARD_LEAD_SOURCES = (
+    ("walk-in", "Walk-in"),
+    ("word-of-mouth", "Word of mouth"),
+    ("facebook", "Facebook"),
+    ("instagram", "Instagram"),
+    ("website", "Website"),
+    ("google", "Google"),
+    ("referral", "Referral"),
+    ("corporate", "Corporate"),
 )
 
 

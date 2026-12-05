@@ -952,6 +952,7 @@ def create_message_template(
     subject: str = "",
     body: str,
     variables: list[str] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
     active: bool = True,
 ) -> MessageTemplate:
     norm_channel = (channel or "").strip().lower()
@@ -987,6 +988,7 @@ def create_message_template(
         subject=subject.strip() if norm_channel == Channel.EMAIL else "",
         body=body,
         variables=resolved_vars,
+        attachments=list(attachments) if (norm_channel == Channel.EMAIL and isinstance(attachments, list)) else [],
         approval_status=MessageTemplate.ApprovalStatus.NOT_REQUIRED,
         active=active,
     )
@@ -1000,6 +1002,7 @@ def update_message_template(
     subject: str | None = None,
     body: str | None = None,
     variables: list[str] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
     active: bool | None = None,
 ) -> MessageTemplate:
     if template.channel == Channel.WHATSAPP:
@@ -1031,6 +1034,8 @@ def update_message_template(
         template.variables = list(variables)
     elif subject is not None or body is not None:
         template.variables = extract_template_variables(template.subject, template.body)
+    if attachments is not None and template.channel == Channel.EMAIL:
+        template.attachments = list(attachments)
     if active is not None:
         template.active = active
 

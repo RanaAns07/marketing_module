@@ -188,10 +188,11 @@ def _parse_datetime_or_now(raw: Any) -> datetime:
 
 
 def _get_or_create_customer_status() -> LeadStatus:
-    existing = LeadStatus.objects.filter(name__iexact="Customer").first()
-    if existing is not None:
-        return existing
-    return LeadStatus.objects.create(name="Customer", order=6, is_default=False)
+    for candidate in ("Joined", "Customer"):
+        existing = LeadStatus.objects.filter(name__iexact=candidate).first()
+        if existing is not None:
+            return existing
+    return LeadStatus.objects.create(name="Joined", order=7, is_default=False)
 
 
 def _match_or_upsert_contact_for_event(

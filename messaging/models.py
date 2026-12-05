@@ -29,6 +29,7 @@ class MessageTemplate(TenantOwnedModel):
     subject = models.CharField(max_length=255, blank=True)
     body = models.TextField()
     variables = models.JSONField(default=list, blank=True)
+    attachments = models.JSONField(default=list, blank=True)
     whatsapp_content_sid = models.CharField(max_length=128, blank=True)
     whatsapp_category = models.CharField(
         max_length=32,

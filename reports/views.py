@@ -13,6 +13,7 @@ from reports.selectors import (
     get_lead_acquisition_report,
     get_messaging_report,
     get_pipeline_report,
+    get_sales_report,
     get_workflow_performance_report,
     parse_date_range,
 )
@@ -66,6 +67,38 @@ class PipelineReportView(APIView):
             membership=request.membership,
             top_n_tags=top_tags_val,
         )
+        return Response(report, status=status.HTTP_200_OK)
+
+
+class SalesReportView(APIView):
+    permission_classes = [IsAuthenticated, IsTenantMember]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(name="preset", type=str, location=OpenApiParameter.QUERY, required=False),
+            OpenApiParameter(name="start_date", type=str, location=OpenApiParameter.QUERY, required=False),
+            OpenApiParameter(name="end_date", type=str, location=OpenApiParameter.QUERY, required=False),
+        ],
+        responses={200: dict},
+    )
+    def get(self, request):
+        tenant = require_tenant()
+        has_range = any(
+            request.query_params.get(k) for k in ("preset", "range", "start_date", "end_date")
+        )
+        if has_range:
+            start_utc, end_utc, range_label = parse_date_range(request.query_params, tenant.timezone)
+        else:
+            start_utc, end_utc, range_label = None, None, "all_time"
+        report = get_sales_report(
+            membership=request.membership,
+            start_dt_utc=start_utc,
+            end_dt_utc=end_utc,
+        )
+        report["range"] = range_label
+        if start_utc and end_utc:
+            report["start_date"] = start_utc.isoformat()
+            report["end_date"] = end_utc.isoformat()
         return Response(report, status=status.HTTP_200_OK)
 
 

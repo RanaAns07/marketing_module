@@ -27,6 +27,7 @@ class FakeSendGridEmailProvider(SendGridEmailProvider):
         reply_to: str = "",
         custom_args: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> ProviderSendResult:
         mock_id = f"sg_{uuid.uuid4().hex[:20]}"
         return ProviderSendResult(

@@ -371,11 +371,19 @@ def get_pipeline_report(
         Q(lead_status__name__iexact="Appointment Booked") | Q(appointments__isnull=False)
     ).distinct().count()
 
+    reached_show = scoped_qs.filter(
+        Q(lead_status__name__iexact="Appointment show")
+        | Q(appointments__status="completed")
+    ).distinct().count()
+
     reached_customer = scoped_qs.filter(
-        Q(lead_status__name__iexact="Customer") | Q(converted_at__isnull=False)
+        Q(lead_status__name__iexact="Joined")
+        | Q(lead_status__name__iexact="Customer")
+        | Q(converted_at__isnull=False)
     ).distinct().count()
 
     appointment_rate = round(reached_appt / total_leads, 4) if total_leads else 0.0
+    show_rate = round(reached_show / total_leads, 4) if total_leads else 0.0
     customer_rate = round(reached_customer / total_leads, 4) if total_leads else 0.0
 
     return {
@@ -384,12 +392,89 @@ def get_pipeline_report(
         "by_tag": by_tag,
         "conversion_counts": {
             "reached_appointment_booked": reached_appt,
+            "reached_appointment_show": reached_show,
             "reached_customer": reached_customer,
+            "total_joined": reached_customer,
         },
         "conversion_rates": {
             "appointment_booked_rate": appointment_rate,
+            "appointment_show_rate": show_rate,
             "customer_rate": customer_rate,
         },
+    }
+
+
+def get_sales_report(
+    *,
+    membership: Membership | None,
+    start_dt_utc: datetime | None = None,
+    end_dt_utc: datetime | None = None,
+) -> dict[str, Any]:
+    from contacts.models import Appointment, STANDARD_LEAD_SOURCES
+    from contacts.services import resolve_source_tag_name
+    from enquiries.models import EnquirySubmission
+
+    scoped_contacts = apply_marketer_visibility(get_base_contacts_queryset(), membership)
+    total_leads = scoped_contacts.count()
+
+    now = timezone.now()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    enquiries_qs = EnquirySubmission.objects.filter(submitted_at__gte=month_start)
+    if membership and membership.role == Membership.Role.MARKETER and not membership.tenant.marketer_can_view_all_contacts:
+        enquiries_qs = enquiries_qs.filter(contact__assigned_to=membership)
+    enquiries_this_month = enquiries_qs.count()
+    leads_this_month = scoped_contacts.filter(acquired_at__gte=month_start).count()
+
+    period_contacts = scoped_contacts
+    appt_qs = Appointment.objects.all()
+    if membership and membership.role == Membership.Role.MARKETER and not membership.tenant.marketer_can_view_all_contacts:
+        appt_qs = appt_qs.filter(contact__assigned_to=membership)
+
+    if start_dt_utc is not None and end_dt_utc is not None:
+        period_contacts = period_contacts.filter(acquired_at__gte=start_dt_utc, acquired_at__lte=end_dt_utc)
+        appt_qs = appt_qs.filter(created_at__gte=start_dt_utc, created_at__lte=end_dt_utc)
+
+    appointments_booked = appt_qs.exclude(status=Appointment.Status.CANCELLED).count()
+    tour_shows = appt_qs.filter(status=Appointment.Status.COMPLETED).count()
+    stage_tour_shows = scoped_contacts.filter(lead_status__name__iexact="Appointment show").count()
+    tour_shows = max(tour_shows, stage_tour_shows) if start_dt_utc is None else tour_shows
+
+    total_joined = scoped_contacts.filter(
+        Q(lead_status__name__iexact="Joined")
+        | Q(lead_status__name__iexact="Customer")
+        | Q(converted_at__isnull=False)
+    ).distinct().count()
+
+    source_counts: dict[str, int] = {val: 0 for val, _ in STANDARD_LEAD_SOURCES}
+    other_sources: dict[str, int] = {}
+    for row in period_contacts.values("source_channel").annotate(count=Count("id")):
+        norm = resolve_source_tag_name(row["source_channel"])
+        if norm in source_counts:
+            source_counts[norm] += row["count"]
+        else:
+            key = norm or "unknown"
+            other_sources[key] = other_sources.get(key, 0) + row["count"]
+
+    label_map = {val: label for val, label in STANDARD_LEAD_SOURCES}
+    lead_source_breakdown = [
+        {"source": val, "label": label_map[val], "count": source_counts[val]}
+        for val, _ in STANDARD_LEAD_SOURCES
+    ]
+    for key, cnt in sorted(other_sources.items(), key=lambda x: -x[1]):
+        if cnt > 0:
+            lead_source_breakdown.append(
+                {"source": key, "label": key.replace("-", " ").title(), "count": cnt}
+            )
+
+    return {
+        "total_leads": total_leads,
+        "enquiries_this_month": enquiries_this_month,
+        "leads_this_month": leads_this_month,
+        "appointments_booked": appointments_booked,
+        "tour_shows": tour_shows,
+        "total_joined": total_joined,
+        "lead_source_breakdown": lead_source_breakdown,
     }
 
 
@@ -635,6 +720,7 @@ def get_dashboard_data(
         },
     }
 
+    metrics["sales_stats"] = get_sales_report(membership=membership)
     metrics["roas_scope_note"] = ROAS_SCOPE_NOTE
     metrics["note"] = ROAS_SCOPE_NOTE
 

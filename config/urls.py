@@ -31,4 +31,6 @@ urlpatterns = [
     path("api/v1/public/enquiries/", include("enquiries.public_urls")),
     path("api/v1/waitlists/", include("waitlists.urls")),
     path("api/v1/public/waitlists/", include("waitlists.public_urls")),
+    path("api/v1/public/tours/", include("contacts.public_tour_urls")),
+    path("api/v1/public/referrals/", include("contacts.public_referral_urls")),
 ]

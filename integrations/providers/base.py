@@ -147,6 +147,7 @@ class EmailProvider(ABC):
         reply_to: str = "",
         custom_args: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> ProviderSendResult:
         raise NotImplementedError
 
