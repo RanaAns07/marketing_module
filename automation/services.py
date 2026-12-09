@@ -1733,6 +1733,16 @@ def execute_action_step(
                 body = template.body
             template = None
 
+        step_metadata: dict[str, Any] = {
+            "workflow_id": str(enrollment.workflow_id),
+            "enrollment_id": str(enrollment.id),
+            "step_key": step.key,
+            "iteration": enrollment.iteration,
+        }
+        step_attachments = cfg.get("attachments")
+        if channel == Channel.EMAIL and isinstance(step_attachments, list) and step_attachments:
+            step_metadata["attachments"] = step_attachments
+
         try:
             msg = MessagingService.send(
                 contact=contact,
@@ -1742,12 +1752,7 @@ def execute_action_step(
                 template=template,
                 source=Message.Source.WORKFLOW,
                 idempotency_key=idemp_key,
-                metadata={
-                    "workflow_id": str(enrollment.workflow_id),
-                    "enrollment_id": str(enrollment.id),
-                    "step_key": step.key,
-                    "iteration": enrollment.iteration,
-                },
+                metadata=step_metadata,
             )
             log_contact_activity(
                 contact=contact,

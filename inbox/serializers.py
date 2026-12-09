@@ -245,6 +245,11 @@ class ConversationReplySerializer(serializers.Serializer):
         default="",
     )
     extra_context = serializers.DictField(required=False, default=dict)
+    attachments = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        default=list,
+    )
 
 
 class ConversationStatusUpdateSerializer(serializers.Serializer):

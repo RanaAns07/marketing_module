@@ -327,6 +327,9 @@ class MessageViewSet(viewsets.ReadOnlyModelViewSet):
         contact = data["contact"]
         if not CanAccessContactObject().has_object_permission(request, self, contact):
             self.permission_denied(request)
+        msg_meta = {}
+        if data["channel"] == "email" and data.get("attachments"):
+            msg_meta["attachments"] = data["attachments"]
         message = MessagingService.send(
             contact=contact,
             channel=data["channel"],
@@ -337,6 +340,7 @@ class MessageViewSet(viewsets.ReadOnlyModelViewSet):
             sent_by=request.user,
             idempotency_key=data.get("idempotency_key"),
             extra_context=data.get("extra_context"),
+            metadata=msg_meta or None,
         )
         return Response(
             MessageSerializer(message, context=self.get_serializer_context()).data,

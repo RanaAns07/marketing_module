@@ -110,11 +110,29 @@ def dispatch_outbound_message_task(self, tenant_id: str, message_id: str) -> dic
             if unsub_url:
                 headers["List-Unsubscribe"] = f"<{unsub_url}>"
             template_attachments = (
-                message.template.attachments
+                list(message.template.attachments)
                 if message.template and isinstance(message.template.attachments, list)
                 else []
             )
-            attachments = metadata.get("attachments") or template_attachments or None
+            extra_attachments = (
+                list(metadata.get("attachments"))
+                if isinstance(metadata.get("attachments"), list)
+                else []
+            )
+            combined_attachments: list[dict] = []
+            seen_keys: set[tuple[str, str]] = set()
+            for att in template_attachments + extra_attachments:
+                if not isinstance(att, dict):
+                    continue
+                dedup_key = (
+                    str(att.get("filename") or att.get("name") or "").strip(),
+                    str(att.get("url") or "").strip(),
+                )
+                if dedup_key != ("", "") and dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+                combined_attachments.append(att)
+            attachments = combined_attachments or None
             send_result = provider.send(
                 to_email=contact.email or "",
                 subject=message.subject or "(No Subject)",

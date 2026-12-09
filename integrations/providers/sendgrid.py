@@ -49,44 +49,112 @@ def _extract_message_id_header(headers_raw: str) -> str:
     return ""
 
 
+_WEB_DOCUMENT_HOSTS = (
+    "drive.google.com",
+    "docs.google.com",
+    "sheets.google.com",
+    "slides.google.com",
+    "www.dropbox.com",
+    "dropbox.com",
+    "onedrive.live.com",
+    "1drv.ms",
+    "notion.so",
+    "www.notion.so",
+)
+
+
+def _normalize_external_url(raw_url: str) -> str:
+    clean = str(raw_url or "").strip()
+    if not clean:
+        return ""
+    lower = clean.lower()
+    if lower.startswith(("http://", "https://")):
+        return clean
+    if clean.startswith("//"):
+        return f"https:{clean}"
+    if "." in clean.split("/")[0] and not clean.startswith("/"):
+        return f"https://{clean}"
+    return clean
+
+
+def _is_web_document_link(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+    except Exception:
+        return False
+    return host in _WEB_DOCUMENT_HOSTS
+
+
 class SendGridEmailProvider(EmailProvider):
     provider_name = "sendgrid"
 
     def _api_key(self) -> str:
         return str(self.credentials.get("api_key") or "").strip()
 
-    def _prepare_attachments(self, attachments: list[dict[str, Any]]) -> list[dict[str, str]]:
+    def _prepare_attachments(
+        self,
+        attachments: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
         import base64
 
         prepared: list[dict[str, str]] = []
+        document_links: list[dict[str, str]] = []
         for item in attachments:
             if not isinstance(item, dict):
                 continue
-            filename = str(item.get("filename") or item.get("name") or "").strip()
+            filename = str(item.get("filename") or item.get("name") or item.get("title") or "").strip()
             content_type = str(item.get("content_type") or item.get("type") or "application/pdf").strip()
             b64_content = str(item.get("content_base64") or item.get("content") or "").strip()
-            file_url = str(item.get("url") or "").strip()
+            raw_url = str(item.get("url") or item.get("link") or "").strip()
+            file_url = _normalize_external_url(raw_url)
+            is_explicit_link = str(item.get("kind") or item.get("attachment_type") or "").strip().lower() == "link"
 
-            if not b64_content and file_url:
-                try:
-                    resp = requests.get(file_url, timeout=10)
-                    if resp.status_code == 200 and len(resp.content) <= 10 * 1024 * 1024:
-                        b64_content = base64.b64encode(resp.content).decode("ascii")
-                        if not filename:
-                            filename = file_url.rstrip("/").split("/")[-1] or "attachment.pdf"
-                except requests.RequestException:
-                    continue
-
-            if b64_content and filename:
+            if b64_content:
                 prepared.append(
                     {
                         "content": b64_content,
-                        "filename": filename,
+                        "filename": filename or "attachment.pdf",
                         "type": content_type,
                         "disposition": "attachment",
                     }
                 )
-        return prepared
+                continue
+
+            if not file_url:
+                continue
+
+            if is_explicit_link or _is_web_document_link(file_url):
+                document_links.append({"label": filename or file_url, "url": file_url})
+                continue
+
+            try:
+                resp = requests.get(file_url, timeout=10)
+                resp_ct = str(resp.headers.get("Content-Type") or "").lower()
+                if (
+                    resp.status_code == 200
+                    and len(resp.content) <= 10 * 1024 * 1024
+                    and "text/html" not in resp_ct
+                ):
+                    b64_content = base64.b64encode(resp.content).decode("ascii")
+                    resolved_name = filename or file_url.rstrip("/").split("/")[-1].split("?")[0] or "attachment.pdf"
+                    resolved_ct = resp_ct.split(";")[0].strip() if resp_ct else content_type
+                    prepared.append(
+                        {
+                            "content": b64_content,
+                            "filename": resolved_name,
+                            "type": resolved_ct or "application/pdf",
+                            "disposition": "attachment",
+                        }
+                    )
+                else:
+                    document_links.append({"label": filename or file_url, "url": file_url})
+            except requests.RequestException:
+                document_links.append({"label": filename or file_url, "url": file_url})
+
+        return prepared, document_links
 
     def send(
         self,
@@ -102,6 +170,8 @@ class SendGridEmailProvider(EmailProvider):
         headers: dict[str, str] | None = None,
         attachments: list[dict[str, Any]] | None = None,
     ) -> ProviderSendResult:
+        from html import escape
+
         api_key = self._api_key()
         sender = (from_email or self.sender_identity or self.credentials.get("from_email") or "").strip()
         display_name = (from_name or self.sender_name or self.credentials.get("from_name") or "").strip()
@@ -110,7 +180,24 @@ class SendGridEmailProvider(EmailProvider):
         if not sender:
             raise ProviderDispatchError("SendGrid sender email identity is not configured.", is_transient=False)
 
-        plain_text = text_body or _strip_html(html_body) or subject
+        sg_attachments: list[dict[str, str]] = []
+        document_links: list[dict[str, str]] = []
+        if attachments:
+            sg_attachments, document_links = self._prepare_attachments(attachments)
+
+        effective_html = html_body or ""
+        plain_text = text_body or _strip_html(effective_html) or subject
+
+        if document_links:
+            text_lines = "\n".join(f"- {doc['label']}: {doc['url']}" for doc in document_links)
+            plain_text = f"{plain_text}\n\nDocuments:\n{text_lines}"
+            html_items = "".join(
+                f'<li><a href="{escape(doc["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{escape(doc["label"])}</a></li>'
+                for doc in document_links
+            )
+            links_block = f'<div style="margin-top:16px;"><p><strong>Documents:</strong></p><ul>{html_items}</ul></div>'
+            effective_html = f"{effective_html}{links_block}" if effective_html else links_block
+
         personalization: dict[str, Any] = {"to": [{"email": to_email}]}
         if custom_args:
             personalization["custom_args"] = {str(k): str(v) for k, v in custom_args.items()}
@@ -120,8 +207,8 @@ class SendGridEmailProvider(EmailProvider):
             from_block["name"] = display_name
 
         content_list = [{"type": "text/plain", "value": plain_text}]
-        if html_body:
-            content_list.append({"type": "text/html", "value": html_body})
+        if effective_html:
+            content_list.append({"type": "text/html", "value": effective_html})
 
         payload: dict[str, Any] = {
             "personalizations": [personalization],
@@ -133,10 +220,8 @@ class SendGridEmailProvider(EmailProvider):
             payload["reply_to"] = {"email": reply_to}
         if headers:
             payload["headers"] = dict(headers)
-        if attachments:
-            sg_attachments = self._prepare_attachments(attachments)
-            if sg_attachments:
-                payload["attachments"] = sg_attachments
+        if sg_attachments:
+            payload["attachments"] = sg_attachments
 
         try:
             response = requests.post(

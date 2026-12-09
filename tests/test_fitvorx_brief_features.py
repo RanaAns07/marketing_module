@@ -41,6 +41,7 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
             password="Password123!",
             first_name="Mike",
             last_name="Owner",
+            email_verified=True,
         )
         set_current_tenant(self.tenant)
         self.membership = Membership.objects.create(
@@ -308,9 +309,88 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
                 to_email="member@example.com",
                 subject="Welcome",
                 html_body="<p>Hi</p>",
-                attachments=tpl_resp.data["attachments"],
+                attachments=tpl_resp.data["attachments"]
+                + [
+                    {
+                        "filename": "Core & Cain Guide",
+                        "url": "drive.google.com/file/d/abc123/view",
+                    }
+                ],
             )
             sent_json = mock_post.call_args.kwargs["json"]
             self.assertEqual(len(sent_json["attachments"]), 1)
             self.assertEqual(sent_json["attachments"][0]["filename"], "welcome-brochure.pdf")
             self.assertEqual(sent_json["attachments"][0]["content"], sample_pdf_b64)
+            html_part = next(c["value"] for c in sent_json["content"] if c["type"] == "text/html")
+            self.assertIn('href="https://drive.google.com/file/d/abc123/view"', html_part)
+            self.assertIn("Core &amp; Cain Guide", html_part)
+
+    def test_inbox_reply_and_workflow_step_preserve_attachments(self):
+        from automation.models import WorkflowStep
+        from automation.services import execute_action_step
+        from inbox.models import Conversation
+        from messaging.models import Message
+
+        sample_pdf_b64 = base64.b64encode(b"%PDF-1.4 direct").decode("ascii")
+        att_payload = [
+            {
+                "filename": "brochure.pdf",
+                "content_type": "application/pdf",
+                "content_base64": sample_pdf_b64,
+            },
+            {
+                "filename": "Drive Doc",
+                "url": "https://drive.google.com/file/d/xyz999/view",
+            },
+        ]
+
+        set_current_tenant(self.tenant)
+        contact = Contact.objects.create(
+            first_name="Alex",
+            email="alex@example.com",
+        )
+        conv = Conversation.objects.create(
+            contact=contact,
+            status=Conversation.Status.OPEN,
+        )
+        wf = Workflow.objects.create(
+            name="Attachment WF",
+            status=Workflow.Status.ACTIVE,
+            trigger_type=Workflow.TriggerType.NEW_LEAD_CREATED,
+        )
+        step = WorkflowStep.objects.create(
+            workflow=wf,
+            key="email_1",
+            type=WorkflowStep.StepType.ACTION,
+            subtype=WorkflowStep.Subtype.SEND_EMAIL,
+            config={
+                "subject": "Your Brochure",
+                "body": "Hello {{first_name}}",
+                "attachments": att_payload,
+            },
+        )
+        enr = WorkflowEnrollment.objects.create(
+            workflow=wf,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+        with patch("messaging.tasks.dispatch_outbound_message_task.apply_async"):
+            step_status, out = execute_action_step(enrollment=enr, step=step, contact=contact)
+        self.assertEqual(step_status, "success")
+        wf_msg = Message.objects.get(pk=out["message_id"])
+        self.assertEqual(wf_msg.metadata["attachments"], att_payload)
+        clear_current_tenant()
+
+        with patch("messaging.tasks.dispatch_outbound_message_task.apply_async"):
+            reply_resp = self.client.post(
+                f"/api/v1/inbox/conversations/{conv.id}/reply/",
+                data={
+                    "channel": Channel.EMAIL,
+                    "subject": "Re: Info",
+                    "body": "See attached.",
+                    "attachments": att_payload,
+                },
+                format="json",
+            )
+        self.assertEqual(reply_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(reply_resp.data["message"]["metadata"]["attachments"], att_payload)

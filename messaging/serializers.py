@@ -60,6 +60,11 @@ class TemplatePreviewRequestSerializer(serializers.Serializer):
     subject = serializers.CharField(required=False, allow_blank=True, default="")
     body = serializers.CharField(required=False, allow_blank=True, default="")
     extra_context = serializers.DictField(required=False, default=dict)
+    attachments = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        default=list,
+    )
 
 
 class SMSSegmentCountRequestSerializer(serializers.Serializer):
@@ -140,6 +145,11 @@ class SendMessageSerializer(serializers.Serializer):
         max_length=255,
     )
     extra_context = serializers.DictField(required=False, default=dict)
+    attachments = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        default=list,
+    )
 
 
 class BroadcastSerializer(TenantScopedSerializer):

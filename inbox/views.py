@@ -129,6 +129,7 @@ class ConversationViewSet(TenantScopedViewSet):
             set_status=data.get("status"),
             idempotency_key=data.get("idempotency_key") or None,
             extra_context=data.get("extra_context") or {},
+            attachments=data.get("attachments") or None,
         )
         return Response(
             {

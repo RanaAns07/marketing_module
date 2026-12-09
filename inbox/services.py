@@ -542,6 +542,7 @@ def reply_to_conversation(
     set_status: str | None = None,
     idempotency_key: str | None = None,
     extra_context: dict[str, Any] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> tuple[Conversation, Message]:
     locked_conv = (
         Conversation.objects.select_for_update(of=("self",))
@@ -580,6 +581,8 @@ def reply_to_conversation(
     }
     if clean_set_status:
         msg_meta["set_conversation_status"] = clean_set_status
+    if channel == Channel.EMAIL and isinstance(attachments, list) and attachments:
+        msg_meta["attachments"] = attachments
 
     message = MessagingService.send(
         contact=locked_contact,
