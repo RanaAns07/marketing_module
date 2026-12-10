@@ -51,9 +51,9 @@ class ChannelConnection(TenantOwnedModel):
                 name="uniq_channelconn_tenant_channel",
             ),
             models.UniqueConstraint(
-                fields=["sender_identity"],
+                fields=["channel", "sender_identity"],
                 condition=Q(channel__in=["sms", "whatsapp"]) & ~Q(sender_identity=""),
-                name="uniq_channelconn_sender_number",
+                name="uniq_channelconn_channel_sender_number",
             ),
         ]
         indexes = [

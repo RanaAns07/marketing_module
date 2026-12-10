@@ -51,14 +51,14 @@ def _validate_unique_sender_number(
     if channel not in (ChannelConnection.Channel.SMS, ChannelConnection.Channel.WHATSAPP):
         return
     qs = ChannelConnection.unscoped_objects.filter(
-        channel__in=[ChannelConnection.Channel.SMS, ChannelConnection.Channel.WHATSAPP],
+        channel=channel,
         sender_identity=sender_identity,
     )
     if exclude_id is not None:
         qs = qs.exclude(pk=exclude_id)
     if qs.exists():
         raise ApplicationError(
-            detail="This sender phone number is already registered to a channel connection.",
+            detail=f"This sender phone number is already registered to a {channel} channel connection.",
             code="duplicate_sender_number",
             status_code=status.HTTP_400_BAD_REQUEST,
         )

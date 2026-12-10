@@ -394,3 +394,38 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
             )
         self.assertEqual(reply_resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(reply_resp.data["message"]["metadata"]["attachments"], att_payload)
+
+    def test_same_twilio_number_allowed_for_sms_and_whatsapp(self):
+        from core.exceptions import ApplicationError
+        from integrations.services import create_channel_connection
+
+        shared_phone = "+447700900555"
+        set_current_tenant(self.tenant)
+        sms_conn = create_channel_connection(
+            channel="sms",
+            provider="twilio",
+            credentials={"account_sid": "AC123", "auth_token": "tok"},
+            sender_identity=shared_phone,
+        )
+        wa_conn = create_channel_connection(
+            channel="whatsapp",
+            provider="twilio",
+            credentials={"account_sid": "AC123", "auth_token": "tok"},
+            sender_identity=f"whatsapp:{shared_phone}",
+        )
+        self.assertEqual(sms_conn.sender_identity, shared_phone)
+        self.assertEqual(wa_conn.sender_identity, shared_phone)
+
+        other_tenant = Tenant.objects.create(
+            name="Other Gym",
+            slug=f"other-gym-{uuid.uuid4().hex[:6]}",
+        )
+        set_current_tenant(other_tenant)
+        with self.assertRaises(ApplicationError):
+            create_channel_connection(
+                channel="sms",
+                provider="twilio",
+                credentials={"account_sid": "AC999", "auth_token": "tok"},
+                sender_identity=shared_phone,
+            )
+        clear_current_tenant()
