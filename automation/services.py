@@ -42,6 +42,7 @@ EVENT_TO_TRIGGER_TYPE: dict[str, str] = {
     EventName.SMS_RECEIVED: Workflow.TriggerType.SMS_RECEIVED,
     EventName.WHATSAPP_RECEIVED: Workflow.TriggerType.WHATSAPP_RECEIVED,
     EventName.APPOINTMENT_BOOKED: Workflow.TriggerType.APPOINTMENT_BOOKED,
+    EventName.APPOINTMENT_RESCHEDULED: Workflow.TriggerType.APPOINTMENT_RESCHEDULED,
     EventName.APPOINTMENT_CANCELLED: Workflow.TriggerType.APPOINTMENT_CANCELLED,
     EventName.LEAD_STATUS_CHANGED: Workflow.TriggerType.LEAD_STATUS_CHANGED,
     EventName.LEAD_INACTIVE: Workflow.TriggerType.LEAD_INACTIVE,
@@ -1191,6 +1192,8 @@ def _does_wait_for_event_match(
         )
     if wait_type == "appointment_booked":
         return event_name == EventName.APPOINTMENT_BOOKED
+    if wait_type == "appointment_rescheduled":
+        return event_name == EventName.APPOINTMENT_RESCHEDULED
     if wait_type == "appointment_cancelled":
         return event_name == EventName.APPOINTMENT_CANCELLED
     if wait_type == "external_event":

@@ -91,6 +91,7 @@ VALID_WAIT_EVENTS = frozenset(
         "tag_removed",
         "lead_status_changed",
         "appointment_booked",
+        "appointment_rescheduled",
         "appointment_cancelled",
         "external_event",
     }

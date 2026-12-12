@@ -429,3 +429,97 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
                 sender_identity=shared_phone,
             )
         clear_current_tenant()
+
+    def test_appointment_reschedule_by_marketer_and_workflow_trigger(self):
+        from automation.services import process_domain_event_for_automation
+        from contacts.services import book_appointment
+
+        marketer_user = User.objects.create_user(
+            email=f"marketer_{uuid.uuid4().hex[:6]}@corecain.com",
+            password="Password123!",
+            first_name="Sam",
+            last_name="Marketer",
+            email_verified=True,
+        )
+        set_current_tenant(self.tenant)
+        marketer_membership = Membership.objects.create(
+            tenant=self.tenant,
+            user=marketer_user,
+            role=Membership.Role.MARKETER,
+        )
+        contact = Contact.objects.create(
+            first_name="Liam",
+            email="liam@example.com",
+            assigned_to=marketer_membership,
+        )
+        orig_time = timezone.now() + timedelta(days=2)
+        appt = book_appointment(
+            contact=contact,
+            starts_at=orig_time,
+            location="Main Studio",
+            actor=self.owner,
+        )
+        self.assertEqual(appt.status, Appointment.Status.BOOKED)
+        clear_current_tenant()
+
+        wf_resp = self.client.post(
+            "/api/v1/automation/workflows/",
+            data={
+                "name": "Rescheduled Tour Confirmation",
+                "trigger_type": Workflow.TriggerType.APPOINTMENT_RESCHEDULED,
+                "steps": [
+                    {
+                        "key": "step_1",
+                        "type": "action",
+                        "subtype": "send_email",
+                        "config": {
+                            "subject": "Tour Rescheduled",
+                            "body": "Hi {{first_name}}, your tour was moved to {{appointment_date}}.",
+                        },
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(wf_resp.status_code, status.HTTP_201_CREATED)
+        wf_id = wf_resp.data["id"]
+
+        set_current_tenant(self.tenant)
+        Workflow.objects.filter(pk=wf_id).update(status=Workflow.Status.ACTIVE)
+        clear_current_tenant()
+
+        marketer_client = APIClient()
+        marketer_client.force_authenticate(user=marketer_user)
+        marketer_client.credentials(HTTP_X_TENANT=str(self.tenant.id))
+
+        new_time = timezone.now() + timedelta(days=4)
+        with patch("contacts.services.publish") as mock_publish:
+            resched_resp = marketer_client.post(
+                f"/api/v1/appointments/{appt.id}/reschedule/",
+                data={
+                    "starts_at": new_time.isoformat(),
+                    "location": "Studio B",
+                    "notes": "Client requested afternoon",
+                },
+                format="json",
+            )
+            self.assertEqual(resched_resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(resched_resp.data["status"], Appointment.Status.RESCHEDULED)
+            self.assertEqual(resched_resp.data["location"], "Studio B")
+            mock_publish.assert_called_once()
+            self.assertEqual(mock_publish.call_args[0][0], EventName.APPOINTMENT_RESCHEDULED)
+            published_payload = mock_publish.call_args.kwargs["payload"]
+
+        set_current_tenant(self.tenant)
+        with patch("automation.tasks.execute_enrollment_task.apply_async"):
+            process_domain_event_for_automation(
+                {
+                    "name": EventName.APPOINTMENT_RESCHEDULED,
+                    "contact_id": str(contact.id),
+                    "payload": published_payload,
+                }
+            )
+        self.assertTrue(
+            WorkflowEnrollment.objects.filter(workflow_id=wf_id, contact=contact).exists()
+        )
+        clear_current_tenant()

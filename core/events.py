@@ -12,6 +12,7 @@ class EventName:
     LEAD_STATUS_CHANGED = "lead_status_changed"
     LEAD_INACTIVE = "lead_inactive"
     APPOINTMENT_BOOKED = "appointment_booked"
+    APPOINTMENT_RESCHEDULED = "appointment_rescheduled"
     APPOINTMENT_CANCELLED = "appointment_cancelled"
     EMAIL_RECEIVED = "email_received"
     SMS_RECEIVED = "sms_received"
@@ -37,6 +38,7 @@ class EventName:
             LEAD_STATUS_CHANGED,
             LEAD_INACTIVE,
             APPOINTMENT_BOOKED,
+            APPOINTMENT_RESCHEDULED,
             APPOINTMENT_CANCELLED,
             EMAIL_RECEIVED,
             SMS_RECEIVED,

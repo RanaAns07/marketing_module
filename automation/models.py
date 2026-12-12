@@ -19,6 +19,7 @@ class Workflow(TenantOwnedModel):
         SMS_RECEIVED = "sms_received", "SMS Received"
         WHATSAPP_RECEIVED = "whatsapp_received", "WhatsApp Message Received"
         APPOINTMENT_BOOKED = "appointment_booked", "Appointment Booked"
+        APPOINTMENT_RESCHEDULED = "appointment_rescheduled", "Appointment Rescheduled"
         APPOINTMENT_CANCELLED = "appointment_cancelled", "Appointment Cancelled"
         LEAD_STATUS_CHANGED = "lead_status_changed", "Lead Status Changed"
         LEAD_INACTIVE = "lead_inactive", "Lead Becomes Inactive"

@@ -1379,7 +1379,7 @@ def reschedule_appointment(
         },
     )
     publish(
-        EventName.APPOINTMENT_BOOKED,
+        EventName.APPOINTMENT_RESCHEDULED,
         tenant_id=tenant_id,
         contact_id=appointment.contact_id,
         payload={
@@ -1387,6 +1387,7 @@ def reschedule_appointment(
             "starts_at": appointment.starts_at.isoformat(),
             "old_starts_at": old_starts_at.isoformat(),
             "location": appointment.location,
+            "notes": appointment.notes,
             "rescheduled": True,
         },
     )
