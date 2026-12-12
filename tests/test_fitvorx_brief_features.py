@@ -523,3 +523,40 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
             WorkflowEnrollment.objects.filter(workflow_id=wf_id, contact=contact).exists()
         )
         clear_current_tenant()
+
+    def test_admin_can_delete_workflow_and_marketer_cannot(self):
+        marketer_user = User.objects.create_user(
+            email=f"mkt_del_{uuid.uuid4().hex[:6]}@corecain.com",
+            password="Password123!",
+            email_verified=True,
+        )
+        set_current_tenant(self.tenant)
+        Membership.objects.create(
+            tenant=self.tenant,
+            user=marketer_user,
+            role=Membership.Role.MARKETER,
+        )
+        contact = Contact.objects.create(first_name="Test", email="delwf@example.com")
+        wf = Workflow.objects.create(
+            name="Accidental Workflow",
+            status=Workflow.Status.ACTIVE,
+            trigger_type=Workflow.TriggerType.NEW_LEAD_CREATED,
+        )
+        WorkflowEnrollment.objects.create(
+            workflow=wf,
+            contact=contact,
+            status=WorkflowEnrollment.Status.ACTIVE,
+        )
+        clear_current_tenant()
+
+        marketer_client = APIClient()
+        marketer_client.force_authenticate(user=marketer_user)
+        marketer_client.credentials(HTTP_X_TENANT=str(self.tenant.id))
+
+        forbidden_resp = marketer_client.delete(f"/api/v1/automation/workflows/{wf.id}/")
+        self.assertEqual(forbidden_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        delete_resp = self.client.delete(f"/api/v1/automation/workflows/{wf.id}/")
+        self.assertEqual(delete_resp.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Workflow.unscoped_objects.filter(pk=wf.id).exists())
+        self.assertFalse(WorkflowEnrollment.unscoped_objects.filter(workflow_id=wf.id).exists())

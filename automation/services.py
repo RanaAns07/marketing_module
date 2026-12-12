@@ -366,6 +366,24 @@ def duplicate_workflow(*, workflow: Workflow, name: str = "") -> Workflow:
     )
 
 
+@transaction.atomic
+def delete_workflow(*, workflow: Workflow) -> None:
+    now = timezone.now()
+    WorkflowEnrollment.objects.filter(
+        workflow=workflow,
+        status__in=[WorkflowEnrollment.Status.ACTIVE, WorkflowEnrollment.Status.PAUSED],
+    ).update(
+        status=WorkflowEnrollment.Status.STOPPED,
+        paused_reason="workflow_deleted",
+        waiting_for_event={},
+        next_run_at=None,
+        locked_at=None,
+        finished_at=now,
+        updated_at=now,
+    )
+    workflow.delete()
+
+
 def _enqueue_enrollment_execution(tenant_id: str, enrollment_id: str) -> None:
     from automation.tasks import execute_enrollment_task
 

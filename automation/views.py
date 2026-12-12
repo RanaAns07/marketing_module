@@ -27,6 +27,7 @@ from automation.services import (
     EnrollmentService,
     activate_workflow,
     create_workflow,
+    delete_workflow,
     duplicate_workflow,
     pause_workflow,
     resume_workflow,
@@ -101,6 +102,11 @@ class WorkflowViewSet(TenantScopedViewSet):
             WorkflowSerializer(updated, context=self.get_serializer_context()).data,
             status=status.HTTP_200_OK,
         )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        delete_workflow(workflow=instance)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         operation_id="automation_workflows_validate_collection",
