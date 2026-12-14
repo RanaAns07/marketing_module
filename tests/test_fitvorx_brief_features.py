@@ -582,3 +582,33 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
             self.assertEqual(sent_params["access_token"], "123456|secret_xyz")
             self.assertTrue(result.is_valid)
             self.assertEqual(result.meta_user_id, "fb_user_99")
+
+    def test_whatsapp_numbered_placeholders_autofill_contact_name(self):
+        from messaging.services import MessagingService
+
+        set_current_tenant(self.tenant)
+        contact = Contact.objects.create(
+            first_name="Adnan",
+            last_name="Khan",
+            phone="+447700900888",
+        )
+        tpl = MessageTemplate.objects.create(
+            channel=Channel.WHATSAPP,
+            name="fitness_branded_app_offer",
+            body="Congratulations {{1}}! Welcome to {{2}}.",
+            variables=["1", "2"],
+            whatsapp_content_sid="HX1234567890abcdef",
+            approval_status=MessageTemplate.ApprovalStatus.APPROVED,
+            active=True,
+        )
+        with patch("messaging.tasks.dispatch_outbound_message_task.apply_async"):
+            msg = MessagingService.send(
+                contact=contact,
+                channel=Channel.WHATSAPP,
+                template=tpl,
+            )
+        self.assertEqual(msg.body, "Congratulations Adnan! Welcome to Core & Cain.")
+        self.assertEqual(msg.metadata["content_sid"], "HX1234567890abcdef")
+        self.assertEqual(msg.metadata["content_variables"]["1"], "Adnan")
+        self.assertEqual(msg.metadata["content_variables"]["2"], "Core & Cain")
+        clear_current_tenant()

@@ -547,15 +547,32 @@ class MessagingService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        rendered_subject = render_template_placeholders(raw_subject, contact, extra_context=extra_context)
-        rendered_body = render_template_placeholders(raw_body, contact, extra_context=extra_context)
+        effective_extra = dict(extra_context or {})
+        if template is not None and norm_channel == Channel.WHATSAPP:
+            base_lookup = build_contact_placeholder_map(contact, extra_context=effective_extra)
+            positional_defaults = {
+                "1": base_lookup.get("first_name") or base_lookup.get("full_name") or "there",
+                "2": base_lookup.get("tenant_name") or "",
+                "3": base_lookup.get("assigned_to") or "",
+            }
+            for pos_key, pos_val in positional_defaults.items():
+                if not effective_extra.get(pos_key) and pos_val:
+                    effective_extra[pos_key] = pos_val
+
+        rendered_subject = render_template_placeholders(raw_subject, contact, extra_context=effective_extra)
+        rendered_body = render_template_placeholders(raw_body, contact, extra_context=effective_extra)
 
         msg_metadata: dict[str, Any] = dict(metadata or {})
         if template is not None and norm_channel == Channel.WHATSAPP:
-            lookup = build_contact_placeholder_map(contact, extra_context=extra_context)
+            lookup = build_contact_placeholder_map(contact, extra_context=effective_extra)
             content_vars: dict[str, str] = {}
             for idx, var_name in enumerate(template.variables or [], start=1):
-                val = lookup.get(var_name) or lookup.get(_normalize_var_key(var_name)) or ""
+                val = (
+                    lookup.get(var_name)
+                    or lookup.get(_normalize_var_key(var_name))
+                    or lookup.get(str(idx))
+                    or ""
+                )
                 content_vars[str(var_name)] = val
                 content_vars[str(idx)] = val
             msg_metadata["content_sid"] = template.whatsapp_content_sid
