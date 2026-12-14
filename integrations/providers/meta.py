@@ -261,10 +261,9 @@ class MetaGraphProvider(MetaLeadAdsProvider):
         res = self._request_graph(
             "GET",
             "debug_token",
-            access_token=clean_token,
+            access_token=app_token,
             params={
                 "input_token": clean_token,
-                "access_token": app_token,
             },
         )
         data = res.get("data") if isinstance(res.get("data"), dict) else res

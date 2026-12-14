@@ -560,3 +560,25 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
         self.assertEqual(delete_resp.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Workflow.unscoped_objects.filter(pk=wf.id).exists())
         self.assertFalse(WorkflowEnrollment.unscoped_objects.filter(workflow_id=wf.id).exists())
+
+    def test_meta_debug_token_uses_app_access_token(self):
+        from integrations.providers.meta import MetaGraphProvider
+
+        provider = MetaGraphProvider(app_id="123456", app_secret="secret_xyz")
+        mock_resp = MagicMock(
+            status_code=200,
+            json=lambda: {
+                "data": {
+                    "is_valid": True,
+                    "user_id": "fb_user_99",
+                    "scopes": ["pages_show_list", "leads_retrieval"],
+                }
+            },
+        )
+        with patch("integrations.providers.meta.requests.request", return_value=mock_resp) as mock_req:
+            result = provider.debug_token("user_access_token_abc")
+            sent_params = mock_req.call_args.kwargs["params"]
+            self.assertEqual(sent_params["input_token"], "user_access_token_abc")
+            self.assertEqual(sent_params["access_token"], "123456|secret_xyz")
+            self.assertTrue(result.is_valid)
+            self.assertEqual(result.meta_user_id, "fb_user_99")
