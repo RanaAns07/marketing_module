@@ -675,6 +675,23 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
                 ]
             },
         )
-        with patch("integrations.providers.meta.requests.request", side_effect=[accounts_resp, biz_resp]):
+        dbg_resp = MagicMock(
+            status_code=200,
+            json=lambda: {
+                "data": {
+                    "granular_scopes": [
+                        {"scope": "pages_show_list", "target_ids": ["1352513534605360", "999888777"]}
+                    ]
+                }
+            },
+        )
+        direct_page_resp = MagicMock(
+            status_code=200,
+            json=lambda: {"id": "999888777", "name": "Granular Page", "access_token": "t3"},
+        )
+        with patch(
+            "integrations.providers.meta.requests.request",
+            side_effect=[accounts_resp, biz_resp, dbg_resp, direct_page_resp],
+        ):
             discovered = provider.list_pages("user_tok")
-        self.assertEqual({p.page_id for p in discovered}, {"p1", "1352513534605360"})
+        self.assertEqual({p.page_id for p in discovered}, {"p1", "1352513534605360", "999888777"})

@@ -31,7 +31,9 @@ REQUIRED_META_SCOPES = tuple(
         ),
     )
 )
-DEFAULT_META_SCOPES = REQUIRED_META_SCOPES
+DEFAULT_META_SCOPES = tuple(
+    dict.fromkeys((*REQUIRED_META_SCOPES, "business_management"))
+)
 
 
 def _get_header_case_insensitive(headers: Mapping[str, str], target: str) -> str:
@@ -355,6 +357,48 @@ class MetaGraphProvider(MetaLeadAdsProvider):
                         _collect(edge_block["data"])
         except Exception:
             pass
+
+        if self.app_id and self.app_secret:
+            try:
+                app_token = f"{self.app_id}|{self.app_secret}"
+                dbg = self._request_graph(
+                    "GET",
+                    "debug_token",
+                    access_token=app_token,
+                    params={"input_token": clean_token},
+                )
+                dbg_data = dbg.get("data") if isinstance(dbg.get("data"), dict) else {}
+                granular = dbg_data.get("granular_scopes") if isinstance(dbg_data.get("granular_scopes"), list) else []
+                page_scope_names = {
+                    "pages_show_list",
+                    "pages_read_engagement",
+                    "pages_manage_metadata",
+                    "pages_manage_ads",
+                    "leads_retrieval",
+                }
+                candidate_ids: list[str] = []
+                for entry in granular:
+                    if not isinstance(entry, dict):
+                        continue
+                    if str(entry.get("scope") or "").strip() not in page_scope_names:
+                        continue
+                    for tid in (entry.get("target_ids") or []):
+                        tid_str = str(tid).strip()
+                        if tid_str and tid_str not in pages_by_id and tid_str not in candidate_ids:
+                            candidate_ids.append(tid_str)
+                for pid in candidate_ids[:50]:
+                    try:
+                        p_res = self._request_graph(
+                            "GET",
+                            pid,
+                            access_token=clean_token,
+                            params={"fields": "id,name,access_token,instagram_business_account{id,username}"},
+                        )
+                        _collect([p_res])
+                    except Exception:
+                        continue
+            except Exception:
+                pass
 
         return list(pages_by_id.values())
 
