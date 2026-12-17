@@ -612,3 +612,69 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
         self.assertEqual(msg.metadata["content_variables"]["1"], "Adnan")
         self.assertEqual(msg.metadata["content_variables"]["2"], "Core & Cain")
         clear_current_tenant()
+
+    def test_meta_pages_sync_across_workspaces_and_business_portfolio(self):
+        from integrations.providers.base import NormalizedMetaPage
+        from integrations.providers.meta import MetaGraphProvider
+        from leads.models import MetaConnection, MetaPage
+        from leads.services import sync_meta_pages
+
+        other_tenant = Tenant.objects.create(
+            name="North Fitness",
+            slug=f"north-fit-{uuid.uuid4().hex[:6]}",
+        )
+        set_current_tenant(other_tenant)
+        conn_other = MetaConnection.objects.create(
+            user_access_token="tok_other",
+            status=MetaConnection.Status.CONNECTED,
+        )
+        MetaPage.objects.create(
+            connection=conn_other,
+            page_id="1352513534605360",
+            name="Core & Cain",
+            page_access_token="ptok_old",
+            selected=False,
+            subscribed=False,
+        )
+        clear_current_tenant()
+
+        set_current_tenant(self.tenant)
+        conn_self = MetaConnection.objects.create(
+            user_access_token="tok_self",
+            status=MetaConnection.Status.CONNECTED,
+        )
+        fake_provider = MagicMock()
+        fake_provider.list_pages.return_value = [
+            NormalizedMetaPage(
+                page_id="1352513534605360",
+                name="Core & Cain",
+                access_token="ptok_new",
+            )
+        ]
+        with patch("leads.services.get_meta_provider", return_value=fake_provider):
+            pages = sync_meta_pages(connection=conn_self)
+        self.assertEqual([p.page_id for p in pages], ["1352513534605360"])
+        clear_current_tenant()
+
+        provider = MetaGraphProvider(app_id="111", app_secret="sec")
+        accounts_resp = MagicMock(
+            status_code=200,
+            json=lambda: {"data": [{"id": "p1", "name": "FitVerx", "access_token": "t1"}]},
+        )
+        biz_resp = MagicMock(
+            status_code=200,
+            json=lambda: {
+                "data": [
+                    {
+                        "id": "b1",
+                        "owned_pages": {
+                            "data": [{"id": "1352513534605360", "name": "Core & Cain", "access_token": "t2"}]
+                        },
+                        "client_pages": {"data": []},
+                    }
+                ]
+            },
+        )
+        with patch("integrations.providers.meta.requests.request", side_effect=[accounts_resp, biz_resp]):
+            discovered = provider.list_pages("user_tok")
+        self.assertEqual({p.page_id for p in discovered}, {"p1", "1352513534605360"})

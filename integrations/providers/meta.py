@@ -288,6 +288,25 @@ class MetaGraphProvider(MetaLeadAdsProvider):
         if not clean_token:
             raise ProviderDispatchError("Missing Meta user access token.", is_transient=False)
 
+        pages_by_id: dict[str, NormalizedMetaPage] = {}
+
+        def _collect(items: list[Any]) -> None:
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                page_id = str(item.get("id") or "").strip()
+                page_token = str(item.get("access_token") or "").strip()
+                if not page_id or not page_token or page_id in pages_by_id:
+                    continue
+                ig_block = item.get("instagram_business_account")
+                ig_id = str(ig_block.get("id") or "") if isinstance(ig_block, dict) else ""
+                pages_by_id[page_id] = NormalizedMetaPage(
+                    page_id=page_id,
+                    name=str(item.get("name") or page_id).strip(),
+                    access_token=page_token,
+                    instagram_business_account_id=ig_id,
+                )
+
         res = self._request_graph(
             "GET",
             "me/accounts",
@@ -297,26 +316,47 @@ class MetaGraphProvider(MetaLeadAdsProvider):
                 "limit": 100,
             },
         )
-        items = res.get("data") if isinstance(res.get("data"), list) else []
-        pages: list[NormalizedMetaPage] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            page_id = str(item.get("id") or "").strip()
-            page_token = str(item.get("access_token") or "").strip()
-            if not page_id or not page_token:
-                continue
-            ig_block = item.get("instagram_business_account")
-            ig_id = str(ig_block.get("id") or "") if isinstance(ig_block, dict) else ""
-            pages.append(
-                NormalizedMetaPage(
-                    page_id=page_id,
-                    name=str(item.get("name") or page_id).strip(),
-                    access_token=page_token,
-                    instagram_business_account_id=ig_id,
-                )
+        _collect(res.get("data") if isinstance(res.get("data"), list) else [])
+
+        next_url = (res.get("paging") or {}).get("next") if isinstance(res.get("paging"), dict) else None
+        page_hops = 0
+        while next_url and page_hops < 10:
+            page_hops += 1
+            try:
+                nxt_resp = requests.get(next_url, timeout=15)
+                if nxt_resp.status_code != 200:
+                    break
+                nxt_data = nxt_resp.json()
+                _collect(nxt_data.get("data") if isinstance(nxt_data.get("data"), list) else [])
+                next_url = (nxt_data.get("paging") or {}).get("next") if isinstance(nxt_data.get("paging"), dict) else None
+            except Exception:
+                break
+
+        try:
+            biz_res = self._request_graph(
+                "GET",
+                "me/businesses",
+                access_token=clean_token,
+                params={
+                    "fields": (
+                        "id,"
+                        "owned_pages{id,name,access_token,instagram_business_account{id,username}},"
+                        "client_pages{id,name,access_token,instagram_business_account{id,username}}"
+                    ),
+                    "limit": 50,
+                },
             )
-        return pages
+            for biz in (biz_res.get("data") if isinstance(biz_res.get("data"), list) else []):
+                if not isinstance(biz, dict):
+                    continue
+                for edge in ("owned_pages", "client_pages"):
+                    edge_block = biz.get(edge)
+                    if isinstance(edge_block, dict) and isinstance(edge_block.get("data"), list):
+                        _collect(edge_block["data"])
+        except Exception:
+            pass
+
+        return list(pages_by_id.values())
 
     def subscribe_page(self, page_id: str, page_access_token: str) -> bool:
         res = self._request_graph(

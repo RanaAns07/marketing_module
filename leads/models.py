@@ -50,7 +50,7 @@ class MetaPage(TenantOwnedModel):
         on_delete=models.CASCADE,
         related_name="pages",
     )
-    page_id = models.CharField(max_length=128, unique=True)
+    page_id = models.CharField(max_length=128, db_index=True)
     name = models.CharField(max_length=255)
     instagram_business_account_id = models.CharField(max_length=128, blank=True)
     page_access_token = EncryptedTextField(blank=True)
@@ -63,6 +63,11 @@ class MetaPage(TenantOwnedModel):
             models.UniqueConstraint(
                 fields=["tenant", "page_id"],
                 name="uniq_metapage_tenant_page_id",
+            ),
+            models.UniqueConstraint(
+                fields=["page_id"],
+                condition=models.Q(selected=True),
+                name="uniq_metapage_selected_page_id",
             ),
         ]
         indexes = [

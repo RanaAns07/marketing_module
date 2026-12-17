@@ -251,12 +251,16 @@ def sync_meta_pages(*, connection: MetaConnection | None = None) -> list[MetaPag
     synced: list[MetaPage] = []
 
     for page_dto in remote_pages:
-        other_tenant_claim = (
-            MetaPage.unscoped_objects.filter(page_id=page_dto.page_id)
+        other_tenant_active_claim = (
+            MetaPage.unscoped_objects.filter(
+                page_id=page_dto.page_id,
+                selected=True,
+                connection__status=MetaConnection.Status.CONNECTED,
+            )
             .exclude(tenant_id=tenant_id)
             .exists()
         )
-        if other_tenant_claim:
+        if other_tenant_active_claim:
             continue
 
         existing = MetaPage.objects.filter(page_id=page_dto.page_id).first()
@@ -316,9 +320,21 @@ def select_meta_pages(*, page_identifiers: Iterable[str | uuid.UUID]) -> list[Me
         )
 
     provider = get_meta_provider()
+    tenant_id = require_tenant_id()
     for page in all_pages:
         should_select = (str(page.id) in desired_keys) or (page.page_id in desired_keys)
         if should_select:
+            conflict = (
+                MetaPage.unscoped_objects.filter(page_id=page.page_id, selected=True)
+                .exclude(tenant_id=tenant_id)
+                .exists()
+            )
+            if conflict:
+                raise ApplicationError(
+                    detail=f"Page '{page.name}' is already active in another workspace. Deselect it there before enabling it here.",
+                    code="meta_page_already_selected_elsewhere",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
             if not page.subscribed:
                 try:
                     provider.subscribe_page(page.page_id, page.page_access_token)
@@ -676,9 +692,15 @@ def ingest_meta_webhook_changes(
     for change in changes:
         page = (
             MetaPage.unscoped_objects.select_related("tenant", "connection")
-            .filter(page_id=change.page_id, tenant__is_active=True)
+            .filter(page_id=change.page_id, selected=True, tenant__is_active=True)
             .first()
         )
+        if page is None:
+            page = (
+                MetaPage.unscoped_objects.select_related("tenant", "connection")
+                .filter(page_id=change.page_id, tenant__is_active=True)
+                .first()
+            )
         if page is None:
             continue
 
