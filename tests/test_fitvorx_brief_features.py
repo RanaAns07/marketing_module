@@ -695,3 +695,50 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
         ):
             discovered = provider.list_pages("user_tok")
         self.assertEqual({p.page_id for p in discovered}, {"p1", "1352513534605360", "999888777"})
+
+    def test_packages_scoped_to_currently_connected_gym_on_upsert_and_retrieval(self):
+        from packages.models import Package
+        from packages.services import bulk_sync_packages, upsert_package_from_external
+
+        gym_a = "11111111-1111-1111-1111-111111111111"
+        gym_b = "22222222-2222-2222-2222-222222222222"
+
+        set_current_tenant(self.tenant)
+        upsert_package_from_external(
+            external_id="gym-a-pkg",
+            name="Gym A Membership",
+            price=49.00,
+            external_url=f"https://app.fitverx.com/checkout/gym/{gym_a}/pkg-1",
+        )
+        self.assertEqual(Package.objects.count(), 1)
+
+        upsert_package_from_external(
+            external_id="gym-b-pkg",
+            name="Gym B Membership",
+            price=79.00,
+            external_url=f"https://app.fitverx.com/checkout/gym/{gym_b}/pkg-2",
+        )
+        self.assertEqual(
+            list(Package.objects.values_list("external_id", flat=True)),
+            ["gym-b-pkg"],
+        )
+
+        Package.objects.create(
+            external_id="stale-gym-a-leftover",
+            name="Stale Gym A Offer",
+            price=30.00,
+            metadata={"gym_id": gym_a},
+            synced_at=timezone.now(),
+        )
+        clear_current_tenant()
+
+        list_resp = self.client.get("/api/v1/packages/")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        rows = list_resp.data["results"] if isinstance(list_resp.data, dict) else list_resp.data
+        self.assertEqual([r["external_id"] for r in rows], ["gym-b-pkg"])
+
+        set_current_tenant(self.tenant)
+        empty_res = bulk_sync_packages([], settings={"gym_id": gym_b})
+        self.assertGreaterEqual(empty_res["deleted"], 1)
+        self.assertEqual(Package.objects.filter(synced_at__isnull=False).count(), 0)
+        clear_current_tenant()

@@ -47,7 +47,7 @@ class PackageSyncItemSerializer(serializers.Serializer):
 
 
 class BulkPackageSyncSerializer(serializers.Serializer):
-    packages = serializers.ListField(child=PackageSyncItemSerializer(), allow_empty=False)
+    packages = serializers.ListField(child=PackageSyncItemSerializer(), allow_empty=True)
     brand_colors = serializers.DictField(required=False)
     branding = serializers.DictField(required=False)
     logo_url = serializers.CharField(required=False, allow_blank=True)

@@ -1834,6 +1834,15 @@ class AssignmentService:
 
 
 def update_tenant_settings(*, tenant: Tenant, **changes: Any) -> Tenant:
+    old_gym_id = ""
+    if isinstance(tenant.settings, dict):
+        old_gym_id = str(
+            tenant.settings.get("gym_id")
+            or tenant.settings.get("external_gym_id")
+            or tenant.settings.get("fitverx_gym_id")
+            or ""
+        ).strip()
+
     allowed_fields = {
         "name",
         "timezone",
@@ -1855,6 +1864,21 @@ def update_tenant_settings(*, tenant: Tenant, **changes: Any) -> Tenant:
                 setattr(tenant, key, value)
             if key not in update_fields:
                 update_fields.append(key)
+
+    new_gym_id = ""
+    if isinstance(tenant.settings, dict):
+        new_gym_id = str(
+            tenant.settings.get("gym_id")
+            or tenant.settings.get("external_gym_id")
+            or tenant.settings.get("fitverx_gym_id")
+            or ""
+        ).strip()
+    if old_gym_id and new_gym_id and old_gym_id.lower() != new_gym_id.lower():
+        from packages.models import Package
+        Package.unscoped_objects.filter(
+            tenant=tenant,
+            synced_at__isnull=False,
+        ).delete()
 
     if "assignment_strategy" in changes and changes["assignment_strategy"] is not None:
         strat = changes["assignment_strategy"]
