@@ -191,6 +191,22 @@ def complete_meta_oauth_callback(
                     },
                 )
         else:
+            old_meta_user_id = str(connection.meta_user_id or "").strip()
+            new_meta_user_id = str(token_dto.meta_user_id or "").strip()
+            account_changed = (
+                (bool(old_meta_user_id) and bool(new_meta_user_id) and old_meta_user_id != new_meta_user_id)
+                or connection.status == MetaConnection.Status.DISCONNECTED
+            )
+            if account_changed:
+                old_pages = list(MetaPage.objects.select_for_update().filter(connection=connection))
+                for old_page in old_pages:
+                    if old_page.subscribed and old_page.page_access_token:
+                        try:
+                            provider.unsubscribe_page(old_page.page_id, old_page.page_access_token)
+                        except ProviderDispatchError:
+                            pass
+                MetaPage.objects.filter(connection=connection).delete()
+
             connection.user_access_token = token_dto.access_token
             connection.token_expires_at = token_dto.expires_at
             connection.meta_user_id = token_dto.meta_user_id
@@ -282,6 +298,18 @@ def sync_meta_pages(*, connection: MetaConnection | None = None) -> list[MetaPag
                 subscribed=False,
             )
             synced.append(created)
+
+    synced_page_ids = {p.page_id for p in synced}
+    stale_pages_qs = MetaPage.objects.filter(connection=conn)
+    if synced_page_ids:
+        stale_pages_qs = stale_pages_qs.exclude(page_id__in=synced_page_ids)
+    for stale_page in list(stale_pages_qs):
+        if stale_page.subscribed and stale_page.page_access_token:
+            try:
+                provider.unsubscribe_page(stale_page.page_id, stale_page.page_access_token)
+            except ProviderDispatchError:
+                pass
+    stale_pages_qs.delete()
 
     return list(MetaPage.objects.filter(connection=conn).order_by("name"))
 
@@ -657,12 +685,7 @@ def disconnect_meta_connection() -> MetaConnection | None:
                 provider.unsubscribe_page(page.page_id, page.page_access_token)
             except ProviderDispatchError:
                 pass
-        page.page_access_token = ""
-        page.selected = False
-        page.subscribed = False
-        page.save(update_fields=["page_access_token", "selected", "subscribed", "updated_at"])
-
-    MetaLeadForm.objects.filter(page__connection=conn, selected=True).update(selected=False)
+    MetaPage.objects.filter(connection=conn).delete()
 
     conn.user_access_token = ""
     conn.token_expires_at = None

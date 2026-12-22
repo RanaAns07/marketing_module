@@ -17,7 +17,12 @@ def get_meta_connection() -> MetaConnection | None:
 
 
 def get_meta_pages_queryset(selected: bool | None = None) -> QuerySet[MetaPage]:
-    qs = MetaPage.objects.select_related("connection", "tenant").order_by("name", "-created_at")
+    qs = (
+        MetaPage.objects.select_related("connection", "tenant")
+        .exclude(connection__status=MetaConnection.Status.DISCONNECTED)
+        .exclude(page_access_token="")
+        .order_by("name", "-created_at")
+    )
     if selected is not None:
         qs = qs.filter(selected=selected)
     return qs
@@ -38,7 +43,9 @@ def get_meta_forms_queryset(
     selected: bool | None = None,
 ) -> QuerySet[MetaLeadForm]:
     qs = (
-        MetaLeadForm.objects.select_related("page", "tenant")
+        MetaLeadForm.objects.select_related("page", "page__connection", "tenant")
+        .exclude(page__connection__status=MetaConnection.Status.DISCONNECTED)
+        .exclude(page__page_access_token="")
         .prefetch_related("default_tags")
         .order_by("name", "-created_at")
     )

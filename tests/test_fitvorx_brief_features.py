@@ -742,3 +742,83 @@ class FitVorxBriefCRMFeaturesTests(TestCase):
         self.assertGreaterEqual(empty_res["deleted"], 1)
         self.assertEqual(Package.objects.filter(synced_at__isnull=False).count(), 0)
         clear_current_tenant()
+
+    def test_switching_meta_account_removes_previous_pages_and_forms(self):
+        from integrations.providers.base import NormalizedMetaPage, NormalizedMetaToken
+        from leads.models import MetaConnection, MetaLeadForm, MetaPage
+        from leads.services import (
+            complete_meta_oauth_callback,
+            disconnect_meta_connection,
+        )
+
+        set_current_tenant(self.tenant)
+        conn_a = MetaConnection.objects.create(
+            user_access_token="tok_account_a",
+            meta_user_id="meta_user_a",
+            meta_user_name="Account A",
+            status=MetaConnection.Status.CONNECTED,
+            scopes=["pages_show_list", "leads_retrieval"],
+        )
+        page_a = MetaPage.objects.create(
+            connection=conn_a,
+            page_id="page_a_100",
+            name="Account A Page",
+            page_access_token="ptok_a",
+            selected=True,
+            subscribed=True,
+        )
+        MetaLeadForm.objects.create(
+            page=page_a,
+            form_id="form_a_100",
+            name="Account A Lead Form",
+            selected=True,
+        )
+        clear_current_tenant()
+
+        fake_provider = MagicMock()
+        fake_provider.exchange_code_for_token.return_value = NormalizedMetaToken(
+            access_token="tok_account_b",
+            meta_user_id="meta_user_b",
+            meta_user_name="Account B",
+            is_valid=True,
+            scopes=[
+                "pages_show_list",
+                "pages_read_engagement",
+                "pages_manage_metadata",
+                "pages_manage_ads",
+                "leads_retrieval",
+            ],
+        )
+        fake_provider.debug_token.return_value = fake_provider.exchange_code_for_token.return_value
+        fake_provider.list_pages.return_value = [
+            NormalizedMetaPage(
+                page_id="page_b_200",
+                name="Account B Page",
+                access_token="ptok_b",
+            )
+        ]
+
+        with patch("leads.services.get_meta_provider", return_value=fake_provider), patch(
+            "leads.services.verify_meta_oauth_state",
+            return_value={"tenant_id": str(self.tenant.id), "user_id": str(self.owner.id)},
+        ):
+            complete_meta_oauth_callback(code="oauth_code_b", state="signed_state")
+
+        pages_resp = self.client.get("/api/v1/leads/pages/")
+        self.assertEqual(pages_resp.status_code, status.HTTP_200_OK)
+        page_rows = pages_resp.data["results"] if isinstance(pages_resp.data, dict) else pages_resp.data
+        self.assertEqual([p["page_id"] for p in page_rows], ["page_b_200"])
+
+        forms_resp = self.client.get("/api/v1/leads/forms/")
+        self.assertEqual(forms_resp.status_code, status.HTTP_200_OK)
+        form_rows = forms_resp.data["results"] if isinstance(forms_resp.data, dict) else forms_resp.data
+        self.assertEqual(form_rows, [])
+
+        set_current_tenant(self.tenant)
+        with patch("leads.services.get_meta_provider", return_value=fake_provider):
+            disconnect_meta_connection()
+        clear_current_tenant()
+
+        pages_after = self.client.get("/api/v1/leads/pages/")
+        after_rows = pages_after.data["results"] if isinstance(pages_after.data, dict) else pages_after.data
+        self.assertEqual(after_rows, [])
